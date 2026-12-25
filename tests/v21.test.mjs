@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,7 +19,7 @@ import {
 } from '../lib/browse.mjs';
 import { initFeatureMaps, triageIssue } from '../lib/intake.mjs';
 import { initStateMachineSpec, modelCheckSpec } from '../lib/model-check.mjs';
-import { readJsonSafe } from '../lib/paths.mjs';
+import { readJsonSafe, writeJson } from '../lib/paths.mjs';
 
 test('model-check verifies valid state machine, catches invariant bug + deadlock, and supports expectFail', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-mc-'));
@@ -117,6 +119,44 @@ test('browse rejects invalid startup timeouts before launching a browser', async
   }
 });
 
+test('browse stop waits for a delayed profile flush before removing the session', { timeout: 10_000 }, async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-stop-'));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-chrome-'));
+  const child = spawn(process.execPath, ['-e', `
+    const fs = require('node:fs');
+    process.on('SIGTERM', () => setTimeout(() => {
+      fs.writeFileSync('profile-flush', 'done');
+      process.exit(0);
+    }, 350));
+    setInterval(() => {}, 1000);
+    process.send('ready');
+  `], { cwd: userDataDir, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const exited = once(child, 'exit');
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+    for (const dir of [cwd, userDataDir]) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await once(child, 'message');
+  const session = path.join(cwd, '.wallstack/browser-session.json');
+  writeJson(session, { pid: child.pid, userDataDir });
+  assert.equal((await stopBrowse({ cwd })).stopped, true);
+  assert.deepEqual(await exited, [0, null], 'the profile writer must finish gracefully');
+  assert.equal(fs.existsSync(userDataDir), false);
+  assert.equal(fs.existsSync(session), false);
+  assert.equal((await stopBrowse({ cwd })).stopped, false);
+});
+
+test('browse stop refuses an unrelated directory even when its path contains the profile prefix', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-stop-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const userDataDir = path.join(cwd, 'wallstack-chrome-sample');
+  fs.mkdirSync(userDataDir);
+  writeJson(path.join(cwd, '.wallstack/browser-session.json'), { userDataDir });
+  await assert.rejects(stopBrowse({ cwd }), /profile/i);
+  assert.ok(fs.existsSync(userDataDir));
+});
+
 const chromeBin = findChromeBinary();
 
 test(
@@ -161,6 +201,7 @@ test(
 
       const stopped = await stopBrowse({ cwd: dir });
       assert.equal(stopped.stopped, true);
+      assert.equal(fs.existsSync(session.userDataDir), false);
       assert.ok(fs.existsSync(shotPath), 'screenshot must survive browser teardown');
       assert.equal((await browseStatus({ cwd: dir })).running, false);
     } finally {
