@@ -6,6 +6,14 @@ import test from 'node:test';
 import { runAudit } from '../lib/auditor.mjs';
 import { PACKAGE_ROOT } from '../lib/paths.mjs';
 
+test('starter AGENTS.md passes the audit without triggering its own approval warning', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-audit-template-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.copyFileSync(path.join(PACKAGE_ROOT, 'templates', 'AGENTS.template.md'), path.join(dir, 'AGENTS.md'));
+  const { agents } = runAudit(dir);
+  assert.equal(agents.status, 'pass', agents.warnings.join('; '));
+});
+
 test('auditor fails bloated AGENTS.md with Over-Obedient Trap and Codex approval-stall heuristics', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-audit-bloat-'));
   try {

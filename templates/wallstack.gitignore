@@ -1,0 +1,10 @@
+# Local outputs. Keep config, walls, the reviewed baseline and active changes in Git.
+/.last-verified
+/bench-results/
+/loop-logs/
+/arena/
+/browser-session.json
+/qa-screenshot.png
+/freeze.json
+/handoff.md
+/archive/

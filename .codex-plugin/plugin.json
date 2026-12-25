@@ -1,6 +1,6 @@
 {
   "name": "wallstack",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Evidence-backed, token-budgeted engineering harness built exclusively for OpenAI Codex: 16 deep skills, 10 playbooks, 5 bounded TOML agents, 6 Codex 0.170 hooks, and zero-dep CLI tooling.",
   "author": {
     "name": "ramcharan10",

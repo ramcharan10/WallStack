@@ -21,7 +21,14 @@ function trustedCommit(root, base) {
     if (typeof base !== 'string' || !base) throw new Error('Expected a trusted Git revision');
     return git(root, 'rev-parse', '--verify', '--end-of-options', base + '^{commit}').trim();
   }
-  if (!fs.existsSync(path.join(root, '.git'))) return null;
+  // A project installed under packages/ shares its enclosing Git worktree.
+  // Keep blob and tree lookups relative to the package, including in worktrees.
+  let dir = root;
+  while (!fs.existsSync(path.join(dir, '.git'))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
   const head = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: root, encoding: 'utf8' });
   if (head.status === 1) return null; // A new repo before its first commit.
   if (head.status !== 0) throw new Error('Cannot load trusted wall policy from Git HEAD');

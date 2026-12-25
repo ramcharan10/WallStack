@@ -18,6 +18,23 @@ const git = (cwd, ...args) => execFileSync('git',args,{cwd,stdio:'pipe'});
 const stop = cwd => spawnSync(process.execPath,['.codex/hooks/stop-evidence-gate.mjs'],{input:JSON.stringify({cwd})});
 const cmd = 'node -e "process.exit(0)"';
 
+test('verify rejects wrong configuration types before running even an explicit command', t => {
+  const cwd = fixture(t);
+  git(cwd, 'init', '-q');
+  const file = path.join(cwd, '.wallstack', 'config.json');
+  for (const config of [
+    null, true, 'test', [], { verifyCommand: null }, { verifyCommand: '  ' },
+    { verifyCommand: 'test\0' }, { strictEvidenceGate: 'true' }, { strictAntiSkip: 0 },
+    { frozenPaths: [null] }, { protectedBranches: 'main' }, { agentsMdMaxLines: -1 },
+    { strictPostEdit: 'true' }, { postEditCommand: false }, { crossModelReviewCommand: [] }, { version: 1 }
+  ]) {
+    writeJson(file, config);
+    assert.throws(() => runVerify({ cwd, cmd }), /\.wallstack\/config\.json/, JSON.stringify(config));
+  }
+  writeJson(file, { strictEvidenceGate: true });
+  assert.equal(runVerify({ cwd, cmd }).passed, true);
+});
+
 test('Stop and verify bind evidence to worktree bytes, index, command and policy', t => {
   const cwd = fixture(t);
   git(cwd,'init','-q');
@@ -188,4 +205,25 @@ test('trace correlates patch results by call ID and excludes quoted information 
   assert.equal(trace(call,output(0),verify('npm test')).verdict,'TRUSTWORTHY');
   assert.equal(trace(call,end(true),output(0),verify('npm test')).fileChanges,1);
   assert.equal(trace(call,verify('npm test'),end(true)).verdict,'NEEDS_REVIEW');
+});
+
+test('Stop blocks malformed verification settings without leaking contents and still honors the loop guard', t => {
+  const cwd = fixture(t);
+  git(cwd, 'init', '-q');
+  const file = path.join(cwd, '.wallstack/config.json');
+  fs.mkdirSync(path.dirname(file));
+  for (const raw of ['{"private-text":', '{"strictEvidenceGate":"private-text"}']) {
+    fs.writeFileSync(file, raw);
+    const result = stop(cwd);
+    assert.equal(result.status, 2);
+    const { decision, reason } = JSON.parse(result.stdout);
+    assert.equal(decision, 'block');
+    assert.match(reason, /\.wallstack\/config\.json/);
+    assert.doesNotMatch(result.stdout + result.stderr, /private-text/);
+    const retry = spawnSync(process.execPath, ['.codex/hooks/stop-evidence-gate.mjs'], {
+      input: JSON.stringify({ cwd, stop_hook_active: true })
+    });
+    assert.equal(retry.status, 0);
+    assert.deepEqual(JSON.parse(retry.stdout), {});
+  }
 });

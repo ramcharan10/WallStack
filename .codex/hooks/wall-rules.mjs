@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { jsImports } from './js-imports.mjs';
 
 export const SKIP_DIRS = new Set(['.git', 'node_modules', '.wallstack', 'dist', 'build', 'coverage']);
 const CODE_EXTENSIONS = new Set([
@@ -51,6 +52,7 @@ export function extractImports(content, filePath = '') {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
 
   const isJsTs = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.tsx', '.jsx', ''].includes(ext);
+  if (isJsTs) return jsImports(lines);
   const isPy = ext === '.py';
   const isGo = ext === '.go';
   const isRs = ext === '.rs';
@@ -61,18 +63,7 @@ export function extractImports(content, filePath = '') {
     const line = lines[idx];
     const lineNum = idx + 1;
 
-    if (isJsTs) {
-      for (const re of [
-        /\b(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g,
-        /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-        /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
-      ]) {
-        let m;
-        while ((m = re.exec(line)) !== null) {
-          imports.push({ specifier: m[1], line: lineNum, raw: line.trim() });
-        }
-      }
-    } else if (isPy) {
+    if (isPy) {
       const fromMatch = line.match(/^\s*from\s+([A-Za-z0-9_.]+)\s+import\b/);
       if (fromMatch) {
         imports.push({ specifier: fromMatch[1], line: lineNum, raw: line.trim() });

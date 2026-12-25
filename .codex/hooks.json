@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT:-.}\"/.codex/hooks/session-context.mjs",
+            "command": "root=${PLUGIN_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || (while [ ! -f .codex/hooks.json ]; do [ \"$PWD\" != / ] && cd .. || exit 2; done; pwd -P))} && node \"$root\"/.codex/hooks/session-context.mjs",
             "timeout": 5,
             "additionalContextLimit": 0
           }
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT:-.}\"/.codex/hooks/prompt-router.mjs",
+            "command": "root=${PLUGIN_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || (while [ ! -f .codex/hooks.json ]; do [ \"$PWD\" != / ] && cd .. || exit 2; done; pwd -P))} && node \"$root\"/.codex/hooks/prompt-router.mjs",
             "timeout": 5
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT:-.}\"/.codex/hooks/guard-bash.mjs",
+            "command": "root=${PLUGIN_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || (while [ ! -f .codex/hooks.json ]; do [ \"$PWD\" != / ] && cd .. || exit 2; done; pwd -P))} && node \"$root\"/.codex/hooks/guard-bash.mjs",
             "timeout": 10
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT:-.}\"/.codex/hooks/guard-patch.mjs",
+            "command": "root=${PLUGIN_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || (while [ ! -f .codex/hooks.json ]; do [ \"$PWD\" != / ] && cd .. || exit 2; done; pwd -P))} && node \"$root\"/.codex/hooks/guard-patch.mjs",
             "timeout": 10
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT:-.}\"/.codex/hooks/post-edit-sensor.mjs",
+            "command": "root=${PLUGIN_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || (while [ ! -f .codex/hooks.json ]; do [ \"$PWD\" != / ] && cd .. || exit 2; done; pwd -P))} && node \"$root\"/.codex/hooks/post-edit-sensor.mjs",
             "timeout": 20
           }
         ]
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT:-.}\"/.codex/hooks/stop-evidence-gate.mjs",
+            "command": "root=${PLUGIN_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || (while [ ! -f .codex/hooks.json ]; do [ \"$PWD\" != / ] && cd .. || exit 2; done; pwd -P))} && node \"$root\"/.codex/hooks/stop-evidence-gate.mjs",
             "timeout": 10
           }
         ]

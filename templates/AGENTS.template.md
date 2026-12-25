@@ -13,7 +13,7 @@
 - Never bypass hooks (`--no-verify`) or skip failing tests (`.skip`, `xit`).
 - Every non-trivial fix requires fresh runtime test output after the final edit.
 - Keep diffs minimal; delete dead paths instead of adding fallback layers.
-- Do not add "always ask user before running tests" rules here if using unattended `codex exec`.
+- Keep routine tests free of interactive approval prompts for unattended `codex exec` runs.
 
 ## Hard Gotchas (Non-Inferable Only)
 - `<Add only repo-specific traps Codex cannot infer from reading code or tests>`

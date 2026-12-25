@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { projectRoot } from './project-root.mjs';
 import { BASELINE, WALLS, readPolicy } from './wall-policy.mjs';
 import { scanFile, SKIP_DIRS } from './wall-rules.mjs';
 
@@ -126,7 +127,7 @@ function projectUpdate(source, body, checkAdded) {
   return chunks.flat().join('\n') + '\n';
 }
 
-function projectPatch(root, command, config, freeze) {
+function projectPatch(root, cwd, command, config, freeze) {
   if (typeof command !== 'string') throw new Error('Missing apply_patch command');
   const lines = command.trim().replace(/\r\n/g, '\n').split('\n');
   if (lines.shift() !== '*** Begin Patch' || lines.pop() !== '*** End Patch' || !lines.length) {
@@ -134,7 +135,7 @@ function projectPatch(root, command, config, freeze) {
   }
 
   const projected = new Map();
-  const target = raw => checkTarget(root, raw.trim(), config, freeze);
+  const target = raw => checkTarget(root, path.resolve(cwd, raw.trim()), config, freeze);
   let index = 0;
   while (index < lines.length) {
     const header = lines[index++].match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
@@ -176,10 +177,11 @@ function projectPatch(root, command, config, freeze) {
 }
 
 function checkPatch(payload, command) {
-  const root = path.resolve(payload.cwd || process.cwd());
+  const cwd = path.resolve(payload.cwd || process.cwd());
+  const root = projectRoot(cwd);
   const config = readJson(path.join(root, '.wallstack/config.json')) || {};
   const freeze = readJson(path.join(root, '.wallstack/freeze.json'));
-  const files = projectPatch(root, command, config, freeze);
+  const files = projectPatch(root, cwd, command, config, freeze);
   const policy = readPolicy(root);
   if (!policy) return;
   for (const [file, content] of files) {

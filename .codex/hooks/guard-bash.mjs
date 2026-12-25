@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { projectRoot } from './project-root.mjs';
 
 const MAX_STDIN_BYTES = 1024 * 1024;
 const INLINE_NODE_RE = /(?:^|[\s;&|])(?:node|nodejs)\s+(?:[^\n;&|]*\s)?(?:-e|--eval|-p|--print)(?:=|\s)/;
@@ -172,17 +173,60 @@ function checkDangerousPatterns(cmd) {
   return null;
 }
 
-function extractMutationTargets(cmd) {
-  const unquoted = stripQuotedText(cmd);
-  const targets = [];
-  const redirectRe = /(?:^|[^0-9&])>>?\s*([^\s;&|]+)/g;
-  let match;
-  while ((match = redirectRe.exec(unquoted)) !== null) {
-    if (match[1] && !match[1].startsWith('&') && !match[1].startsWith('/dev/')) targets.push(match[1]);
+// Recognize literal arguments and output redirects without evaluating shell input.
+// Quoted or escaped operators are part of a word, not command separators.
+function* mutationSegments(cmd) {
+  let words = [], outputs = [];
+  let word = '', quote = '', redirect = false;
+  function flush() {
+    if (!word) return;
+    if (redirect) outputs.push(word);
+    else words.push(word);
+    word = '';
+    redirect = false;
   }
-  for (const seg of unquoted.split(/[;&|]+/)) {
-    const tokens = seg.trim().split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) continue;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    if (ch === '\\' && quote !== "'" && i + 1 < cmd.length &&
+        (!quote || /[\\$"\x60\n]/.test(cmd[i + 1]))) {
+      if (cmd[++i] !== '\n') word += cmd[i];
+    } else if (quote) {
+      if (ch === quote) quote = '';
+      else word += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '#' && !word) {
+      i = cmd.indexOf('\n', i);
+      if (i < 0) break;
+      i--;
+    } else if (ch === '>') {
+      if (/^\d+$/.test(word)) word = '';
+      flush();
+      if (cmd[i + 1] === '>') i++;
+      if (cmd[i + 1] === '&' && /[\d-]/.test(cmd[i + 2])) {
+        i += 2;
+        while (/\d/.test(cmd[i + 1])) i++;
+      } else redirect = true;
+    } else if (';&|\n'.includes(ch)) {
+      flush();
+      yield { words, outputs };
+      words = [];
+      outputs = [];
+      redirect = false;
+    } else if (/\s/.test(ch)) flush();
+    else word += ch;
+  }
+  flush();
+  yield { words, outputs };
+}
+
+function extractMutationTargets(cmd) {
+  const targets = [];
+  for (const { words: tokens, outputs } of mutationSegments(cmd)) {
+    for (const output of outputs) {
+      if (!output.startsWith('/dev/')) targets.push(output);
+    }
+    if (!tokens.length) continue;
     let idx = 0;
     while (tokens[idx] === 'sudo' || tokens[idx] === 'env' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx] || '')) idx++;
     const bin = tokens[idx];
@@ -195,20 +239,19 @@ function extractMutationTargets(cmd) {
       targets.push(...args.slice(1));
     }
   }
-  return targets.filter((t) => t && t !== "''" && t !== '""');
+  return targets;
 }
 
-function matchesAnyPath(targetPath, cwd, pathList) {
-  const resolvedTarget = path.resolve(cwd, targetPath);
+function matchesAnyPath(resolvedTarget, root, pathList) {
   return pathList.some((entry) => {
-    const resolvedEntry = path.resolve(cwd, entry);
+    const resolvedEntry = path.resolve(root, entry);
     return resolvedTarget === resolvedEntry || resolvedTarget.startsWith(`${resolvedEntry}${path.sep}`);
   });
 }
 
-function checkInlineRuntimeBypass(cmd, cwd, config) {
+function checkInlineRuntimeBypass(cmd, cwd, root, config) {
   const frozenPaths = Array.isArray(config.frozenPaths) ? config.frozenPaths : [];
-  const freeze = readJsonSafe(path.join(cwd, '.wallstack', 'freeze.json'));
+  const freeze = readJsonSafe(path.join(root, '.wallstack', 'freeze.json'));
   const freezeActive = Boolean(freeze && Array.isArray(freeze.allowedPaths) && freeze.allowedPaths.length > 0);
   if (!freezeActive && frozenPaths.length === 0) return null;
 
@@ -220,31 +263,42 @@ function checkInlineRuntimeBypass(cmd, cwd, config) {
   if (freezeActive) {
     return `Inline interpreter file mutation bypasses active freeze boundary (allowed: ${freeze.allowedPaths.join(', ')}). Use apply_patch inside allowed paths instead.`;
   }
-  const hitFrozen = frozenPaths.find((fp) => cmd.includes(fp) || cmd.includes(fp.replace(/\\/g, '/')));
-  if (hitFrozen) {
-    return `Inline interpreter file mutation references permanent frozenPaths boundary "${hitFrozen}".`;
+  // Compare whole path references in interpreter source and positional arguments.
+  // A substring match would also reject sibling names like "frozen-copy".
+  for (const { words } of mutationSegments(cmd)) {
+    for (const word of words.slice(1)) {
+      const paths = Array.from(word.matchAll(/(['"\x60])(.*?)\1/gs), match => match[2]);
+      if (!paths.length) paths.push(word);
+      for (const ref of paths) {
+        if (!ref) continue;
+        if (matchesAnyPath(path.resolve(cwd, ref), root, frozenPaths) ||
+            matchesAnyPath(path.resolve(root, ref), root, frozenPaths)) {
+          return 'Inline interpreter file mutation references permanent frozenPaths boundary "' + ref + '".';
+        }
+      }
+    }
   }
   return null;
 }
 
-function checkFreezeAndFrozenPaths(cmd, cwd, config) {
+function checkFreezeAndFrozenPaths(cmd, cwd, root, config) {
   const targets = extractMutationTargets(cmd);
   if (targets.length === 0) return null;
   const frozenPaths = Array.isArray(config.frozenPaths) ? config.frozenPaths : [];
   if (frozenPaths.length > 0) {
     for (const target of targets) {
-      if (matchesAnyPath(target, cwd, frozenPaths)) {
+      if (matchesAnyPath(path.resolve(cwd, target), root, frozenPaths)) {
         return `Target "${target}" is inside a permanent frozenPaths boundary (${frozenPaths.join(', ')}).`;
       }
     }
   }
-  const freeze = readJsonSafe(path.join(cwd, '.wallstack', 'freeze.json'));
+  const freeze = readJsonSafe(path.join(root, '.wallstack', 'freeze.json'));
   if (!freeze || !Array.isArray(freeze.allowedPaths) || freeze.allowedPaths.length === 0) return null;
-  const wallstackDir = path.resolve(cwd, '.wallstack');
+  const wallstackDir = path.resolve(root, '.wallstack');
   for (const target of targets) {
     const resolved = path.resolve(cwd, target);
     if (resolved === '/dev/null' || resolved === wallstackDir || resolved.startsWith(`${wallstackDir}${path.sep}`)) continue;
-    if (!matchesAnyPath(target, cwd, freeze.allowedPaths)) {
+    if (!matchesAnyPath(resolved, root, freeze.allowedPaths)) {
       return `Directory freeze is active (allowed: ${freeze.allowedPaths.join(', ')}). Command attempts to mutate "${target}". Run \`wallstack unfreeze\` to lift.`;
     }
   }
@@ -257,7 +311,8 @@ const cwd = payload.cwd || process.cwd();
 const command = payload?.tool_input?.command ?? payload?.input?.command ?? payload?.command ?? '';
 if (!command || typeof command !== 'string') process.exit(0);
 
-const config = readJsonSafe(path.join(cwd, '.wallstack', 'config.json')) || {};
+const root = projectRoot(cwd);
+const config = readJsonSafe(path.join(root, '.wallstack', 'config.json')) || {};
 const protectedBranches = Array.isArray(config.protectedBranches) ? config.protectedBranches : ['main', 'master'];
 
 for (const candidate of unwrapCommand(command)) {
@@ -266,8 +321,8 @@ for (const candidate of unwrapCommand(command)) {
     checkProtectedForcePush(candidate, cwd, protectedBranches) ||
     checkNoVerifyBypass(candidate) ||
     checkDangerousPatterns(candidate) ||
-    checkInlineRuntimeBypass(candidate, cwd, config) ||
-    checkFreezeAndFrozenPaths(candidate, cwd, config);
+    checkInlineRuntimeBypass(candidate, cwd, root, config) ||
+    checkFreezeAndFrozenPaths(candidate, cwd, root, config);
   if (violation) block(violation);
 }
 

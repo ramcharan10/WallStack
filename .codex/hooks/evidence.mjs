@@ -15,10 +15,13 @@ function git(cwd, ...args) {
 
 export function changedFiles(cwd) {
   // Disabling rename detection makes both ends visible to inventory checks.
+  // Porcelain paths start at the Git root, even for a nested installation.
+  // Keep outside edits visible to inventory checks as explicit ../ paths.
+  const prefix = fs.existsSync(path.join(cwd, '.git')) ? '' : git(cwd, 'rev-parse', '--show-prefix').replace(/\n$/, '');
   const raw = git(cwd, 'status', '--porcelain=v1', '--no-renames', '--untracked-files=all', '-z');
   if (raw.includes('\ufffd')) throw new Error('Cannot verify non-UTF-8 file names');
   return raw.split('\0').filter(Boolean).map(line => ({
-    state: line.slice(0, 2), file: line.slice(3)
+    state: line.slice(0, 2), file: prefix ? path.posix.relative(prefix, line.slice(3)) : line.slice(3)
   })).filter(({file}) => file !== marker);
 }
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { projectRoot } from './project-root.mjs';
 
 function readStdinJson() {
   try {
@@ -31,7 +32,7 @@ if (/\b(no workflow|just chat|plain answer)\b/i.test(prompt)) {
   process.exit(0);
 }
 
-const cwd = payload.cwd || process.cwd();
+const cwd = projectRoot(payload.cwd || process.cwd());
 const notes = [];
 
 const freeze = readJsonSafe(path.join(cwd, '.wallstack', 'freeze.json'));

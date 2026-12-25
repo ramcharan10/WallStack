@@ -2,6 +2,19 @@
 
 WallStack gives OpenAI Codex feedback on proposed edits and checks the resulting code in Git. It runs on Node.js 20+ with **zero runtime npm dependencies**. The scanners, model checker, verification records and offline evaluation controls run without model calls.
 
+## Install v2.2.0
+
+Use Git, Node.js 20+ with npm, and Codex CLI 0.170 or newer.
+
+```sh
+npm install --global https://github.com/ramcharan10/WallStack/releases/download/v2.2.0/wallstack-2.2.0.tgz
+wallstack --version
+```
+
+The [GitHub release](https://github.com/ramcharan10/WallStack/releases/tag/v2.2.0) includes the installable package, SHA-256 checksum and setup instructions.
+
+**Upgrading a project from v2.1.0** — Save your work first. Run `wallstack init --configure-codex` at the original installation root to refresh the copied files. Inspect the diff and review the updated commands in `/hooks` inside Codex. Existing project settings and rules are preserved by default. For a plugin installation, see the [plugin instructions](docs/CODEX_SETUP.md#plugin-installation).
+
 ## Try it locally
 
 From this checkout, run the demonstration in a disposable Git repository.

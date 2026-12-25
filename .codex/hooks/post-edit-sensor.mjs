@@ -2,6 +2,9 @@
 import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readWallstackConfig } from './project-config.mjs';
+import { projectRoot } from './project-root.mjs';
 
 function readStdinJson() {
   try {
@@ -9,15 +12,6 @@ function readStdinJson() {
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
-  }
-}
-
-function readJsonSafe(filePath) {
-  try {
-    if (!fs.existsSync(filePath)) return null;
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return null;
   }
 }
 
@@ -86,7 +80,14 @@ function scanLines(cwd, targetFile) {
 
 const payload = readStdinJson();
 const cwd = payload.cwd || process.cwd();
-const config = readJsonSafe(path.join(cwd, '.wallstack', 'config.json')) || {};
+const root = projectRoot(cwd);
+let config;
+try {
+  config = readWallstackConfig(root);
+} catch (err) {
+  process.stderr.write(`[wallstack post-edit-sensor] ${err.message}\n`);
+  process.exit(2);
+}
 const targetFile =
   payload?.tool_input?.file_path ??
   payload?.tool_input?.path ??
@@ -116,10 +117,13 @@ if (skipHits.length > 0) {
   }
 }
 
-if (typeof config.postEditCommand === 'string' && config.postEditCommand.trim()) {
+// Only a project installation can opt into running a local shell command.
+const local = !process.env.PLUGIN_ROOT && !process.argv.includes('--global') &&
+  path.resolve(fileURLToPath(new URL('../../', import.meta.url))) === fs.realpathSync(root);
+if (local && typeof config.postEditCommand === 'string' && config.postEditCommand.trim()) {
   try {
     execSync(config.postEditCommand, {
-      cwd,
+      cwd: root,
       stdio: 'pipe',
       timeout: 20_000,
       encoding: 'utf8'

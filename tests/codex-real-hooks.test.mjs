@@ -47,8 +47,8 @@ async function localProvider(t, requests) {
   return `http://127.0.0.1:${server.address().port}/v1`;
 }
 
-for (const install of ['project', 'plugin']) {
-  test(`real Codex ${install} loads SessionStart and denies and allows apply_patch`, async (t) => {
+for (const [install, dir] of [['project', '.'], ['plugin', '.'], ['project', 'packages/app']]) {
+  test(`real Codex ${install} from ${dir} loads SessionStart and denies and allows apply_patch`, async (t) => {
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-codex-')));
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
     const cwd = path.join(tmp, 'repo');
@@ -95,15 +95,24 @@ plugin_hooks = true
       root = path.join(home, 'plugins/cache/wallstack-marketplace/wallstack', getPackageVersion());
     }
     fs.mkdirSync(path.join(cwd, '.wallstack/changes/codex-fixture'), { recursive: true });
-    fs.copyFileSync(path.join(PACKAGE_ROOT, 'templates/walls.template.json'), path.join(cwd, '.wallstack/walls.json'));
+    const launch = path.join(cwd, dir);
+    fs.mkdirSync(launch, { recursive: true });
+    const policy = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'templates/walls.template.json')));
+    if (dir !== '.') {
+      policy.rules.find(rule => rule.id === 'no-ui-importing-db').from = [dir + '/src/ui/**'];
+    }
+    fs.writeFileSync(path.join(cwd, '.wallstack/walls.json'), JSON.stringify(policy));
     const sourcePath = path.join(root, '.codex/hooks.json');
-    const commands = ['session-context', 'prompt-router', 'guard-bash', 'guard-patch',
-      'post-edit-sensor', 'stop-evidence-gate'].map((name) =>
-      'node "${PLUGIN_ROOT:-.}"/.codex/hooks/' + name + '.mjs');
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, '.codex/hooks.json')));
+    const commands = Object.values(hooks).flat().flatMap(group => group.hooks.map(h => h.command));
+    assert.deepEqual(commands.map(cmd => cmd.split('/').at(-1)), [
+      'session-context.mjs', 'prompt-router.mjs', 'guard-bash.mjs', 'guard-patch.mjs',
+      'post-edit-sensor.mjs', 'stop-evidence-gate.mjs'
+    ]);
     const trusted = await trustFixtureHooks({ cwd, env, sourcePath, commands });
     assert.ok(trusted.every((hook) => hook.source === install));
     const run = promisify(execFile)('codex', ['exec', '--json', 'Run fixture'], {
-      cwd, env, timeout: 120_000
+      cwd: launch, env, timeout: 120_000
     });
     run.child.stdin.end();
     await run;
@@ -118,8 +127,8 @@ plugin_hooks = true
     const denial = requests[1].find((item) => item.call_id === 'forbidden' && item.output);
     assert.match(denial?.output, /no-ui-importing-db/);
     assert.match(denial.output, /Route data access through a service/);
-    assert.equal(fs.existsSync(path.join(cwd, 'src/ui/forbidden.js')), false);
-    assert.equal(fs.readFileSync(path.join(cwd, 'src/ui/allowed.js'), 'utf8'), "import '../service/user.js';\n");
+    assert.equal(fs.existsSync(path.join(launch, 'src/ui/forbidden.js')), false);
+    assert.equal(fs.readFileSync(path.join(launch, 'src/ui/allowed.js'), 'utf8'), "import '../service/user.js';\n");
     t.diagnostic(`${codex.stdout.trim()} ${install} guard-patch denied no-ui-importing-db before write, allowed service import`);
   });
 }

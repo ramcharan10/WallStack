@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import path from 'node:path';
+import { cliProjectRoot } from '../.codex/hooks/project-root.mjs';
 import { cleanupArena, formatArenaScore, initArena, scoreArena } from '../lib/arena.mjs';
 import { formatAuditReport, runAudit } from '../lib/auditor.mjs';
 import { benchCommand } from './bench.mjs';
@@ -133,7 +135,7 @@ async function main() {
         break;
       }
       case 'status': {
-        const st = runStatus(positional[0] || process.cwd());
+        const st = runStatus(positional[0] || cliProjectRoot());
         if (flags.json) {
           process.stdout.write(`${JSON.stringify(st, null, 2)}\n`);
         } else {
@@ -218,14 +220,14 @@ async function main() {
         break;
       }
       case 'doctor': {
-        const report = runDoctor(positional[0] || process.cwd());
+        const report = runDoctor(positional[0] || cliProjectRoot());
         process.stdout.write(formatDoctorReport(report));
         process.exit(report.ok ? 0 : 1);
         break;
       }
       case 'freeze': {
         if (flags.status) {
-          const active = getFreezeStatus(process.cwd());
+          const active = getFreezeStatus(cliProjectRoot());
           process.stdout.write(
             active
               ? `Freeze ACTIVE (allowed: ${active.allowedPaths.join(', ')})\n`
@@ -233,7 +235,7 @@ async function main() {
           );
           process.exit(0);
         }
-        const saved = setFreeze(positional, process.cwd());
+        const saved = setFreeze(positional.map(file => path.resolve(file)), cliProjectRoot());
         process.stdout.write(
           `Freeze activated (enforced on Bash + Codex apply_patch). Allowed paths: ${saved.allowedPaths.join(', ')}\nRun \`wallstack unfreeze\` to lift.\n`
         );
@@ -241,17 +243,18 @@ async function main() {
         break;
       }
       case 'unfreeze': {
-        const removed = clearFreeze(process.cwd());
+        const removed = clearFreeze(cliProjectRoot());
         process.stdout.write(removed ? 'Freeze lifted.\n' : 'No active freeze found.\n');
         process.exit(0);
         break;
       }
       case 'verify': {
+        const cwd = positional[0] || cliProjectRoot();
         const res = runVerify({
           cmd: typeof flags.cmd === 'string' ? flags.cmd : undefined,
-          tasksFile: typeof flags.tasks === 'string' ? flags.tasks : undefined,
+          tasksFile: typeof flags.tasks === 'string' ? path.resolve(positional[0] || '.', flags.tasks) : undefined,
           taskId: typeof flags['task-id'] === 'string' ? flags['task-id'] : undefined,
-          cwd: positional[0] || process.cwd()
+          cwd
         });
         process.stdout.write(formatVerifyResult(res));
         process.exit(res.passed ? 0 : 1);
@@ -282,17 +285,17 @@ async function main() {
       case 'walls': {
         const sub = positional[0];
         if (sub === 'baseline' || sub === 'prune') {
-          const result = writeWallsBaseline(positional[1] || process.cwd(), {prune:sub === 'prune'});
+          const result = writeWallsBaseline(positional[1] || cliProjectRoot(), {prune:sub === 'prune'});
           console.log(flags.json ? JSON.stringify(result) : result.count + ' entries written to ' + result.dest + '. Review and commit the file.');
           process.exit(0);
         }
         if (sub === 'init') {
-          const res = initWalls(positional[1] || process.cwd(), { force: Boolean(flags.force) });
+          const res = initWalls(positional[1] || cliProjectRoot(), { force: Boolean(flags.force) });
           process.stdout.write(`Walls config ${res.status}: ${res.dest}\n`);
           process.exit(0);
         }
         const target = positional[0] === 'check' ? positional[1] : positional[0];
-        const report = checkWalls(target || process.cwd(), {diffOnly:Boolean(flags.diff), base:flags.base});
+        const report = checkWalls(target || cliProjectRoot(), {diffOnly:Boolean(flags.diff), base:flags.base});
         process.stdout.write(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatWallsReport(report));
         process.exit(report.ok ? 0 : 1);
         break;
@@ -304,7 +307,7 @@ async function main() {
         break;
       }
       case 'blast-radius': {
-        const report = runBlastRadius(process.cwd(), { baseRef: positional[0] || null });
+        const report = runBlastRadius(cliProjectRoot(), { baseRef: positional[0] || null });
         process.stdout.write(
           flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatBlastRadiusReport(report)
         );

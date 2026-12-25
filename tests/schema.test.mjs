@@ -28,6 +28,10 @@ test('.agents/plugins/marketplace.json exposes wallstack plugin', () => {
   const entry = marketplace.plugins.find((p) => p.name === 'wallstack');
   assert.ok(entry, 'marketplace must expose wallstack entry');
   assert.equal(entry.source, '.');
+  const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
+  const plugin = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'plugin.json'), 'utf8'));
+  assert.equal(entry.version, pkg.version, 'marketplace and npm versions must match');
+  assert.equal(plugin.version, pkg.version, 'Codex and npm versions must match');
 });
 
 test('.codex/hooks.json conforms strictly to Codex 0.170 top-level "hooks" schema with Bash + apply_patch guards', () => {

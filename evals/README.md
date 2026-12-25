@@ -50,17 +50,21 @@ Each workspace starts from the pinned files in an independent Git repository. Th
 
 The report includes controls, task and patch digests, commit references, randomized order, decisions, costs and a scorecard. The optional artifacts directory contains private source patches. Match a digest to its `.patch` file. For a review, give each reviewer the issue, blinded packet and relevant patches. Withhold condition labels. Fill in `pass` and `minutes` for each reviewed patch and combine completed entries into one JSON array. For each denial, inspect the corresponding private `.proposal` file and complete its `blockDigest` entry using `legal` and `minutes`. A legal proposal that was denied is a false block. Leave unreviewed entries out of the completed feedback. Reviewers can disagree. Preserve both votes.
 
+Keep the task `id` with its digest. An omitted ID works only when that kind of digest identifies one task. Use exactly one boolean vote (`pass` for a patch or `legal` for a denial) and a finite, nonnegative number of minutes. The command rejects invalid entries. Direct calls to `summarizePilot` ignore them.
+
 ```sh
 node bin/wallstack.mjs bench --score .wallstack/bench-results/results.json \
   --reviews .wallstack/bench-results/reviews.json \
   --out .wallstack/bench-results/scorecard.json
 ```
 
-- The primary rate is confirmed functional **and** structural successes over all scheduled attempts. Failures, unknowns and infrastructure problems remain visible. Follow-up rates use the original denominator.
+- The primary rate is confirmed functional **and** structural successes over all scheduled attempts. Both edits require boolean outcomes with `joint` equal to `functional && structural`. Initial successes also require a SHA-256 patch digest. Missing or conflicting results and infrastructure errors count as unknown. Follow-up rates use the original denominator.
 - Compare C against B for immediate feedback and B against A for written guidance. The 95% interval resamples whole tasks 2,000 times with repeats grouped. Look at individual repositories, paired losses, first-run and consistent success.
-- Tokens per success include failed trials. Missing token data stays unknown. Follow-up costs use pairs where both first edits succeeded. Hook time is measured inside the handler.
+- Tokens per success include failed trials. Each attempt and required follow-up needs a positive safe integer token count. Missing or invalid counts leave costs unknown. Follow-up costs use pairs where both first edits succeeded.
+- Each C trial needs at least one `guard-patch` event. The latency budget requires a recorded decision (`allow`, `block` or `deny`) and a finite, nonnegative duration in milliseconds for every event.
 - A denied patch on a legal task can still be an invalid edit. The scorecard counts only independently labeled legal blocks as false blocks and keeps unclassified blocks separate. Use `npm run demo` for labeled controls.
-- A positive result merits testing on unseen work. The pilot never promotes a rule automatically. Small synthetic sets cannot establish a general productivity gain.
+- An incomplete pair withholds the mean difference and interval. A retest needs a positive lower bound for C against B, no drop in functional successes, a valid control per task, all repeats, required follow-ups and token counts, and both budgets met.
+- Review at least one patch per condition. Disagreements or rejected joint successes in any condition prevent a retest recommendation, as do legal or unclassified blocks in C. A positive result merits testing on unseen work. The pilot never promotes a rule automatically. Small synthetic sets cannot establish a general productivity gain.
 
 ## Historical replay and skills
 

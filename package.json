@@ -1,6 +1,6 @@
 {
   "name": "wallstack",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Architecture checks, Codex hooks and isolated task evaluations for Node.js and Git.",
   "type": "module",
   "license": "MIT",

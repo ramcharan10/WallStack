@@ -179,3 +179,34 @@ test('a frozen directory alias protects its canonical path too', t => {
   assert.equal(response.status, 2);
   assert.match(response.stderr, /frozen path/);
 });
+
+test('a package install enforces committed rules and honors only reviewed package exceptions', t => {
+  const { cwd, git, put, file, commit } = fixture(t);
+  git('init', '-b', 'main');
+  const prefix = 'packages/my app/';
+  const project = file(prefix);
+  writeJson(file(prefix + policy), { rules });
+  put(prefix + 'src/ui/old.js', edge + '\n');
+  put(prefix + 'src/ui/next.js', 'export const value = 1;\n');
+  fs.cpSync(path.join(PACKAGE_ROOT, '.codex/hooks'), file(prefix + '.codex/hooks'), { recursive: true });
+  const initial = commit();
+  assert.equal(walls.writeWallsBaseline(project).count, 1);
+  commit();
+  const checked = walls.checkWalls(project);
+  assert.equal(checked.reviewed, true);
+  assert.equal(checked.existing.length, 1);
+  assert.equal(checked.ok, true);
+  writeJson(file(prefix + policy), { rules: [] });
+  const command = patch('*** Update File: src/ui/next.js', '@@', ' export const value = 1;', '+' + edge);
+  const denied = spawnSync(process.execPath, ['.codex/hooks/guard-patch.mjs', '--wallstack-project'], {
+    cwd: project, encoding: 'utf8',
+    input: JSON.stringify({ cwd: project, tool_name: 'apply_patch', tool_input: { command } })
+  });
+  assert.equal(denied.status, 2);
+  assert.match(denied.stderr, /layer.*src\/ui\/next.js/);
+  put(prefix + 'src/ui/next.js', edge + '\n');
+  for (const opts of [{}, { diffOnly: true }]) {
+    assert.deepEqual(walls.checkWalls(project, opts).introduced.map(v => v.file), ['src/ui/next.js']);
+  }
+  assert.equal(walls.checkWalls(project, { base: initial }).introduced.length, 2);
+});

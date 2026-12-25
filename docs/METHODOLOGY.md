@@ -10,7 +10,9 @@ The patch hook reads `tool_input.command`, projects add, update, move and delete
 | Forbidden pattern | Resulting lines | Matching files | Never |
 | Maximum lines | Resulting file length | Matching files | Never |
 
-Import extraction recognizes selected source forms using line patterns. Computed imports, aliases, multiline constructs and other languages can need project-specific checks. `blast-radius` records unresolved edges. Its test associations are hypotheses. Verify behavior with the actual test runner.
+The JavaScript and TypeScript scanner reads literal imports, re-exports, dynamic imports and direct `require()` calls across lines. Diagnostics point to the start of the statement or call. Comments and quoted examples do not create edges. Python, Go and Rust use line patterns.
+
+The scanner is lexical. Complex JSX, ambiguous regular expressions, escaped paths, computed specifiers, shadowed identifiers and aliases can need a project-specific check. `blast-radius` records unresolved edges. Its test associations are hypotheses. Verify behavior with the actual test runner.
 
 ## Adopting a boundary
 

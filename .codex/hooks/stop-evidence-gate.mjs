@@ -2,6 +2,8 @@
 import { computeTreeFingerprint, freshEvidence } from './evidence.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readWallstackConfig } from './project-config.mjs';
+import { projectRoot } from './project-root.mjs';
 
 function readStdinJson() {
   try {
@@ -21,6 +23,12 @@ function readJsonSafe(filePath) {
   }
 }
 
+function block(reason) {
+  process.stdout.write(`${JSON.stringify({ decision: 'block', reason })}\n`);
+  process.stderr.write(`[wallstack stop-evidence-gate] BLOCKED: ${reason}\n`);
+  process.exit(2);
+}
+
 const payload = readStdinJson();
 
 // Codex 0.170 Stop-loop guard: never block recursively when Stop hook already ran.
@@ -29,8 +37,13 @@ if (payload.stop_hook_active === true) {
   process.exit(0);
 }
 
-const cwd = payload.cwd || process.cwd();
-const config = readJsonSafe(path.join(cwd, '.wallstack', 'config.json')) || {};
+const cwd = projectRoot(payload.cwd || process.cwd());
+let config;
+try {
+  config = readWallstackConfig(cwd);
+} catch (err) {
+  block(`${err.message}. Repair the configuration and run \`wallstack verify\`.`);
+}
 const tree = computeTreeFingerprint(cwd);
 
 if (tree?.dirtyCount === 0) {
@@ -39,7 +52,7 @@ if (tree?.dirtyCount === 0) {
 }
 
 const marker = readJsonSafe(path.join(cwd, '.wallstack', '.last-verified'));
-const verifyCmd = config.verifyCommand || 'npm test';
+const verifyCmd = config.verifyCommand;
 if (freshEvidence(marker, tree, verifyCmd)) {
   process.stdout.write('{}\n');
   process.exit(0);
@@ -48,9 +61,7 @@ if (freshEvidence(marker, tree, verifyCmd)) {
 const issue = tree ? tree.dirtyCount + ' modified file(s) lack a fresh verification record.' : 'Git snapshot unavailable.';
 if (config.strictEvidenceGate === true) {
   const reason = `${issue} Run \`wallstack verify\` (executes \`${verifyCmd}\`) before concluding.`;
-  process.stdout.write(`${JSON.stringify({ decision: 'block', reason })}\n`);
-  process.stderr.write(`[wallstack stop-evidence-gate] BLOCKED: ${reason}\n`);
-  process.exit(2);
+  block(reason);
 }
 
 process.stdout.write(

@@ -33,7 +33,7 @@ function initTempGitRepo(prefix) {
 test('CLI --version, --help, status, and validate commands succeed', () => {
   const ver = runCli(['--version']);
   assert.equal(ver.status, 0);
-  assert.equal(ver.stdout.trim(), '2.1.0');
+  assert.equal(ver.stdout.trim(), '2.2.0');
 
   const walls = runCli(['walls']);
   assert.equal(walls.status, 0, walls.stdout + walls.stderr);
@@ -95,6 +95,66 @@ test('CLI Codex-only init preserves existing AGENTS.md unless --force, configure
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('CLI verify never runs npm test or stamps evidence for invalid configuration', (t) => {
+  const repo = initTempGitRepo('wallstack-cli-config-');
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const sentinel = path.join(repo, '.git', 'ran');
+  writeJson(path.join(repo, 'package.json'), {
+    scripts: { test: `node -e "require('fs').writeFileSync('.git/ran', 'yes')"` }
+  });
+  const config = path.join(repo, '.wallstack', 'config.json');
+  fs.mkdirSync(path.dirname(config));
+  fs.writeFileSync(config, '{');
+  const invalid = runCli(['verify'], repo);
+  assert.equal(fs.existsSync(sentinel), false, 'ran npm test with malformed config');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /\.wallstack\/config\.json.*JSON/);
+  assert.equal(runCli(['verify', '--cmd', 'npm test'], repo).status, 1);
+  assert.equal(fs.existsSync(sentinel), false);
+  assert.equal(fs.existsSync(path.join(repo, '.wallstack', '.last-verified')), false);
+
+  fs.unlinkSync(config);
+  const valid = runCli(['verify'], repo);
+  assert.equal(valid.status, 0, valid.stderr || valid.stdout);
+  assert.equal(fs.readFileSync(sentinel, 'utf8'), 'yes');
+});
+
+test('CLI doctor, status and verify report configuration errors consistently', (t) => {
+  const repo = initTempGitRepo('wallstack-cli-invalid-');
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const config = path.join(repo, '.wallstack', 'config.json');
+  fs.mkdirSync(path.dirname(config));
+  for (const source of ['{', '[]', '{"verifyCommand":false}']) {
+    fs.writeFileSync(config, source);
+    for (const command of ['doctor', 'status', 'verify']) {
+      const result = runCli([command], repo);
+      assert.equal(result.status, 1, `${command} accepted ${source}`);
+      assert.match(result.stdout + result.stderr, /\.wallstack\/config\.json/);
+      if (source.includes('verifyCommand')) assert.match(result.stdout + result.stderr, /verifyCommand/);
+    }
+  }
+});
+
+test('CLI status recognizes unborn branches and distinguishes command mismatch from file edits', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-cli-fresh-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-b', 'first'], { cwd: repo, stdio: 'ignore' });
+  assert.match(runCli(['status'], repo).stdout, /first @ unborn/);
+  writeJson(path.join(repo, '.wallstack', 'config.json'), { verifyCommand: 'node --version' });
+  assert.equal(runCli(['verify', '--cmd', 'git --version'], repo).status, 0);
+  const mismatch = runCli(['status'], repo).stdout;
+  assert.match(mismatch, /command mismatch.*node --version/);
+  assert.doesNotMatch(mismatch, /edits occurred/);
+  const { verification } = JSON.parse(runCli(['status', '--json'], repo).stdout);
+  assert.equal(verification.fresh, false);
+  assert.equal(verification.expectedCommand, 'node --version');
+  assert.equal(verification.command, 'git --version');
+  assert.equal(runCli(['verify'], repo).status, 0);
+  assert.match(runCli(['status'], repo).stdout, /PASS \(fresh\)/);
+  fs.writeFileSync(path.join(repo, 'file'), 'new');
+  assert.match(runCli(['status'], repo).stdout, /edits occurred/);
 });
 
 test('CLI delta init, list, and archive enforce task completion unless --force', () => {

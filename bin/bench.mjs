@@ -24,19 +24,8 @@ export function benchCommand(positional, flags) {
       throw new Error('Expected a completed pilot results JSON file');
     }
     const feedback = flags.reviews ? readJsonSafe(path.resolve(flags.reviews)) : [];
-    const packet = blindReview(prior);
-    const valid = r => {
-      if (!r || !Number.isFinite(r.minutes) || r.minutes < 0) return false;
-      if (Boolean(r.patchDigest) === Boolean(r.blockDigest)) return false;
-      return r.blockDigest
-        ? typeof r.legal === 'boolean' && packet.some(item=>item.blockDigest === r.blockDigest)
-        : typeof r.pass === 'boolean' && packet.some(item=>item.patchDigest === r.patchDigest);
-    };
-    if (!Array.isArray(feedback) || !feedback.every(valid)) {
-      throw new Error('Each review needs minutes and a known patchDigest with pass, or blockDigest with legal');
-    }
-    const score = summarizePilot(prior,feedback);
-    if (flags['review-packet']) writeJson(flags['review-packet'],packet);
+    const score = summarizePilot(prior,feedback,{strictReviews:true});
+    if (flags['review-packet']) writeJson(flags['review-packet'],blindReview(prior));
     if (flags.out) writeJson(flags.out,score);
     output(score);
     return 0;

@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { projectRoot } from './project-root.mjs';
 
 function readStdinJson() {
   try {
@@ -54,7 +55,7 @@ function summarizeActiveChanges(cwd) {
 }
 
 const payload = readStdinJson();
-const cwd = payload.cwd || process.cwd();
+const cwd = projectRoot(payload.cwd || process.cwd());
 const lines = [];
 
 const branch = safeGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
