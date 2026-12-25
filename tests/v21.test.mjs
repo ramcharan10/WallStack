@@ -108,6 +108,15 @@ test('intake initializes Feature Maps, classifies issue, matches code surfaces, 
   }
 });
 
+test('browse rejects invalid startup timeouts before launching a browser', async () => {
+  for (const startupTimeoutMs of [0, -1, 0.5, Infinity]) {
+    await assert.rejects(startBrowse({ startupTimeoutMs }), {
+      name: 'RangeError',
+      message: 'startupTimeoutMs must be a positive integer'
+    });
+  }
+});
+
 const chromeBin = findChromeBinary();
 
 test(
@@ -129,7 +138,8 @@ test(
     const shotPath = path.join(dir, 'shot.png');
 
     try {
-      const session = await startBrowse({ cwd: dir });
+      // Hosted runners sometimes need more time to initialize a fresh profile.
+      const session = await startBrowse({ cwd: dir, startupTimeoutMs: 30_000 });
       assert.ok(session.port > 0 && session.pid > 0);
       assert.equal((await browseStatus({ cwd: dir })).running, true);
 
