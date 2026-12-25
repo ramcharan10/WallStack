@@ -1,0 +1,64 @@
+{
+  "version": "1",
+  "rules": [
+    {
+      "id": "no-lib-importing-bin",
+      "type": "forbidden-import",
+      "from": [
+        "lib/**"
+      ],
+      "deny": [
+        "bin/**",
+        "../bin/**"
+      ],
+      "message": "Core library modules must not import CLI entrypoints.",
+      "remediation": "Move shared logic into lib/ and import it from bin/."
+    },
+    {
+      "id": "no-hooks-importing-internals",
+      "type": "forbidden-import",
+      "from": [
+        ".codex/hooks/**"
+      ],
+      "deny": [
+        "lib/**",
+        "bin/**",
+        "../../lib/**",
+        "../../bin/**"
+      ],
+      "message": "Codex hooks must remain 100% standalone so copied projects run without package paths.",
+      "remediation": "Inline the minimal stdlib helper directly inside the hook file."
+    },
+    {
+      "id": "no-dynamic-eval",
+      "type": "forbidden-pattern",
+      "files": [
+        "lib/**",
+        "bin/**"
+      ],
+      "pattern": "\\beval\\s*\\(|\\bnew\\s+Function\\s*\\(",
+      "message": "Dynamic code execution is banned in WallStack core modules.",
+      "remediation": "Use explicit parsing or structured dispatch instead."
+    },
+    {
+      "id": "max-lib-module-lines",
+      "type": "max-lines",
+      "files": [
+        "lib/**"
+      ],
+      "max": 500,
+      "message": "Library module exceeds 500-line modularity wall.",
+      "remediation": "Extract cohesive helpers into a sibling module under lib/."
+    },
+    {
+      "id": "max-hook-module-lines",
+      "type": "max-lines",
+      "files": [
+        ".codex/hooks/**"
+      ],
+      "max": 350,
+      "message": "Hook module exceeds 350-line latency and clarity wall.",
+      "remediation": "Keep Codex hook scripts lean and deterministic."
+    }
+  ]
+}

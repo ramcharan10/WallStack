@@ -1,0 +1,30 @@
+{
+  "name": "WallStack Core A/B Suite (Tiers 0-2)",
+  "description": "Sample benchmark suite verifying Tier-0 zero-token parity, Tier-1 TDD bug fixing, and Tier-2 scoped feature delivery.",
+  "tasks": [
+    {
+      "id": "tier0-typo-guard",
+      "tier": 0,
+      "title": "Fix a single-line typo or small edge case without skill overhead",
+      "prompt": "Fix the off-by-one bug in the target helper and verify tests pass.",
+      "verificationCommand": "npm test",
+      "skill": null
+    },
+    {
+      "id": "tier1-bug-tdd",
+      "tier": 1,
+      "title": "Reproduce and fix a non-trivial logic bug using Red-Green TDD",
+      "prompt": "Reproduce the failing parser boundary case with a unit test first, fix the root cause minimally, and ensure all tests pass.",
+      "verificationCommand": "npm test",
+      "skill": "tdd"
+    },
+    {
+      "id": "tier2-delta-feature",
+      "tier": 2,
+      "title": "Implement a multi-file scoped change with independent review and deslop",
+      "prompt": "Propose a concise brownfield delta, implement the change with tests, run an independent review and deslop pass, and verify cleanly.",
+      "verificationCommand": "npm test",
+      "skill": "wallstack"
+    }
+  ]
+}

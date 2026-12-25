@@ -1,0 +1,39 @@
+{
+  "version": "1",
+  "rules": [
+    {
+      "id": "no-ui-importing-db",
+      "type": "forbidden-import",
+      "from": [
+        "src/ui/**",
+        "src/components/**"
+      ],
+      "deny": [
+        "**/db/**",
+        "src/db/**"
+      ],
+      "message": "UI layer must not import database modules directly.",
+      "remediation": "Route data access through a service or repository module."
+    },
+    {
+      "id": "no-banned-api-example",
+      "type": "forbidden-pattern",
+      "files": [
+        "src/**"
+      ],
+      "pattern": "\\buseEffect\\s*\\(",
+      "message": "Direct useEffect in product code requires a framework helper.",
+      "remediation": "Derive state during render or use a dedicated event handler."
+    },
+    {
+      "id": "max-source-module-lines",
+      "type": "max-lines",
+      "files": [
+        "src/**"
+      ],
+      "max": 450,
+      "message": "Source module exceeds 450 lines.",
+      "remediation": "Split module by cohesive responsibility before adding more logic."
+    }
+  ]
+}

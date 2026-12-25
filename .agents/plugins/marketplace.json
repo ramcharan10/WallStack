@@ -1,0 +1,16 @@
+{
+  "name": "wallstack-marketplace",
+  "description": "WallStack plugin catalog for OpenAI Codex.",
+  "owner": {
+    "name": "ramcharan10",
+    "url": "https://github.com/ramcharan10/WallStack"
+  },
+  "plugins": [
+    {
+      "name": "wallstack",
+      "version": "2.1.0",
+      "description": "Evidence-backed, token-budgeted Codex engineering harness (16 deep skills, 10 playbooks, 5 bounded TOML agents, 6 Codex 0.170 hooks).",
+      "source": "."
+    }
+  ]
+}

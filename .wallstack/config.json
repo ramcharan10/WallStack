@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "verifyCommand": "npm test && npm run validate",
+  "postEditCommand": "",
+  "strictEvidenceGate": false,
+  "strictAntiSkip": false,
+  "crossModelReviewCommand": "",
+  "agentsMdMaxLines": 40,
+  "protectedBranches": [
+    "main",
+    "master"
+  ],
+  "frozenPaths": []
+}

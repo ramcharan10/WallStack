@@ -1,0 +1,39 @@
+# Local environment and build output
+node_modules/
+coverage/
+dist/
+*.tgz
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+._*
+
+# Private notes and source material
+research/
+references/
+*RESEARCH*.md
+*research*.md
+*COMPARISON*.md
+*PODCAST*.md
+*INSPIRATION*.md
+.codex/config.toml
+.codex/auth.json
+.codex/sessions/
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+
+# Local runs and machine state. Keep project policy and shared deltas versioned.
+.wallstack/.last-verified
+.wallstack/bench-results/
+.wallstack/loop-logs/
+.wallstack/arena/
+.wallstack/browser-session.json
+.wallstack/qa-screenshot.png
+.wallstack/freeze.json
+.wallstack/handoff.md
+.wallstack/archive/

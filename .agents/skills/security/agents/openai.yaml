@@ -1,0 +1,3 @@
+# Explicit-only Codex skill policy: keeps heavy workflow skills out of startup auto-triggering.
+policy:
+  allow_implicit_invocation: false

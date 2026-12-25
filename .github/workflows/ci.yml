@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+        codex-version: ['0.170.0', latest]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Check working tree and reviewed pull request policy
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            git rev-parse --verify "$BASE_SHA^{commit}"
+            if git cat-file -e "$BASE_SHA:.wallstack/walls.json" 2>/dev/null; then
+              checker=$(mktemp -d)
+              git archive "$BASE_SHA" bin lib .codex/hooks | tar -x -C "$checker"
+              node "$checker/bin/wallstack.mjs" walls --base "$BASE_SHA"
+            else
+              echo "Base predates the WallStack policy. Review this initial policy manually."
+            fi
+          fi
+          npm run walls
+
+      - name: Install Codex CLI ${{ matrix.codex-version }}
+        run: npm install -g @openai/codex@${{ matrix.codex-version }} && codex --version
+
+      - name: Run automated tests including real project and plugin hooks (no API key)
+        run: npm test
+
+      - name: Run WallStack schema & anti-bloat validator
+        run: npm run validate
+
+      - name: Run WallStack harness self-audit
+        run: npm run audit
+
+      - name: Run WallStack doctor
+        run: npm run doctor

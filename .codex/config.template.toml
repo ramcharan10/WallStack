@@ -1,0 +1,25 @@
+# WallStack Starter Configuration for OpenAI Codex CLI (0.170+)
+# Merge into `.codex/config.toml` or run `wallstack init --configure-codex`.
+# Reserve config.toml for sandboxing, feature flags, and routing—never behavioral prose.
+
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+model_reasoning_effort = "high"
+
+[features]
+hooks = true
+plugin_hooks = true
+
+[skills.bundled]
+enabled = true
+
+# Optional machine-level backstop for child-issued spawns (model catalogs are per-account,
+# so keep unset unless verified against your signed-in Codex account).
+# [agents]
+# default_subagent_model = "gpt-5.3-codex"
+# default_subagent_reasoning_effort = "high"
+
+# Keep MCP servers lean.
+# [mcp_servers.example]
+# command = "npx"
+# args = ["-y", "@example/server"]

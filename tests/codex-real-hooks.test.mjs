@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import { trustFixtureHooks } from '../lib/codex-trust.mjs';
+import { runInit } from '../lib/installer.mjs';
+import { PACKAGE_ROOT, getPackageVersion } from '../lib/paths.mjs';
+
+function patch(id, layer) {
+  return {
+    type: 'custom_tool_call', id, call_id: id, name: 'apply_patch', status: 'completed',
+    input: `*** Begin Patch\n*** Add File: src/ui/${id}.js\n+import '../${layer}/user.js';\n*** End Patch`
+  };
+}
+
+// Only the model is scripted. Codex parses the responses, runs hooks and writes files.
+async function localProvider(t, requests) {
+  const outputs = [
+    patch('forbidden', 'db'), patch('allowed', 'service'),
+    { type: 'message', id: 'msg_done', role: 'assistant', status: 'completed',
+      content: [{ type: 'output_text', text: 'done' }] }
+  ];
+  const server = http.createServer(async (req, res) => {
+    if (req.url !== '/v1/responses' || !outputs.length) return res.writeHead(400).end();
+    const chunks = [];
+    for await (const data of req) chunks.push(data);
+    const body = JSON.parse(Buffer.concat(chunks));
+    requests.push(body.input);
+    const item = outputs.shift();
+    const response = { id: `resp_${item.id}` };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const event of [
+      { type: 'response.created', response },
+      { type: 'response.output_item.done', item },
+      { type: 'response.completed', response: { ...response, status: 'completed', output: [item] } }
+    ]) res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    res.end();
+  });
+  t.after(() => server.close());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return `http://127.0.0.1:${server.address().port}/v1`;
+}
+
+for (const install of ['project', 'plugin']) {
+  test(`real Codex ${install} loads SessionStart and denies and allows apply_patch`, async (t) => {
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-codex-')));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const cwd = path.join(tmp, 'repo');
+    const home = path.join(tmp, 'codex-home');
+    const env = {
+      PATH: process.env.PATH, HOME: tmp, WALLSTACK_HOOK_LOG: path.join(tmp, 'decisions'), CODEX_HOME: home,
+      HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1'
+    };
+    fs.mkdirSync(home);
+    fs.mkdirSync(cwd);
+    const codex = spawnSync('codex', ['--version'], { cwd, env, encoding: 'utf8', timeout: 15_000 });
+    assert.equal(codex.status, 0, 'Install the Codex CLI to run real hook tests.');
+    execFileSync('git', ['init', '-b', 'wallstack-fixture'], { cwd, env });
+    const catalog = JSON.parse(execFileSync('codex', ['debug', 'models', '--bundled'], {
+      cwd, env, maxBuffer: 16 * 1024 * 1024
+    }));
+    const model = catalog.models.find((entry) => entry.apply_patch_tool_type === 'freeform');
+    assert.ok(model, 'Codex needs a bundled model with freeform apply_patch');
+    const requests = [];
+    const url = await localProvider(t, requests);
+    fs.writeFileSync(path.join(home, 'config.toml'), `
+model = ${JSON.stringify(model.slug)}
+model_provider = "fixture"
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+[model_providers.fixture]
+name = "local"
+base_url = "${url}"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+[projects.${JSON.stringify(cwd)}]
+trust_level = "trusted"
+[features]
+hooks = true
+plugin_hooks = true
+`);
+    let root = cwd;
+    if (install === 'project') {
+      runInit({ cwd });
+    } else {
+      execFileSync('codex', ['plugin', 'marketplace', 'add', PACKAGE_ROOT], { cwd, env });
+      execFileSync('codex', ['plugin', 'add', 'wallstack@wallstack-marketplace'], { cwd, env });
+      root = path.join(home, 'plugins/cache/wallstack-marketplace/wallstack', getPackageVersion());
+    }
+    fs.mkdirSync(path.join(cwd, '.wallstack/changes/codex-fixture'), { recursive: true });
+    fs.copyFileSync(path.join(PACKAGE_ROOT, 'templates/walls.template.json'), path.join(cwd, '.wallstack/walls.json'));
+    const sourcePath = path.join(root, '.codex/hooks.json');
+    const commands = ['session-context', 'prompt-router', 'guard-bash', 'guard-patch',
+      'post-edit-sensor', 'stop-evidence-gate'].map((name) =>
+      'node "${PLUGIN_ROOT:-.}"/.codex/hooks/' + name + '.mjs');
+    const trusted = await trustFixtureHooks({ cwd, env, sourcePath, commands });
+    assert.ok(trusted.every((hook) => hook.source === install));
+    const run = promisify(execFile)('codex', ['exec', '--json', 'Run fixture'], {
+      cwd, env, timeout: 120_000
+    });
+    run.child.stdin.end();
+    await run;
+    const decisions = fs.readFileSync(env.WALLSTACK_HOOK_LOG, 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(decisions.map(({ handler, decision }) => [handler, decision]),
+      [['guard-patch', 'deny'], ['guard-patch', 'allow']]);
+    assert.equal(decisions[0].ruleId, 'no-ui-importing-db');
+    assert.match(decisions[0].remediation, /Route data access through a service/);
+    assert.ok(JSON.stringify(requests[0]).includes('[wallstack] active_deltas: codex-fixture'));
+    assert.equal(requests.length, 3);
+    const denial = requests[1].find((item) => item.call_id === 'forbidden' && item.output);
+    assert.match(denial?.output, /no-ui-importing-db/);
+    assert.match(denial.output, /Route data access through a service/);
+    assert.equal(fs.existsSync(path.join(cwd, 'src/ui/forbidden.js')), false);
+    assert.equal(fs.readFileSync(path.join(cwd, 'src/ui/allowed.js'), 'utf8'), "import '../service/user.js';\n");
+    t.diagnostic(`${codex.stdout.trim()} ${install} guard-patch denied no-ui-importing-db before write, allowed service import`);
+  });
+}
+
+test('fixture trust rejects homes outside its disposable workspace before launching Codex', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-codex-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const cwd = path.join(tmp, 'fixture', 'repo');
+  const home = path.join(tmp, 'unrelated-home');
+  fs.mkdirSync(cwd, { recursive: true });
+  fs.mkdirSync(home);
+  const sourcePath = path.join(cwd, 'hooks.json');
+  fs.writeFileSync(sourcePath, '{}');
+  await assert.rejects(trustFixtureHooks({
+    cwd, env: { CODEX_HOME: home }, sourcePath,
+    agentBin: 'must-not-launch', commands: ['unrelated']
+  }), /outside disposable fixture/);
+  assert.deepEqual(fs.readdirSync(home), []);
+});

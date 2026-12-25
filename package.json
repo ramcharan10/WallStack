@@ -1,0 +1,59 @@
+{
+  "name": "wallstack",
+  "version": "2.1.0",
+  "description": "Architecture checks, Codex hooks and isolated task evaluations for Node.js and Git.",
+  "type": "module",
+  "license": "MIT",
+  "author": "ramcharan10",
+  "homepage": "https://github.com/ramcharan10/WallStack",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ramcharan10/WallStack.git"
+  },
+  "keywords": [
+    "codex",
+    "openai-codex",
+    "codex-plugin",
+    "ai-engineering",
+    "harness-engineering",
+    "agent-skills",
+    "tdd",
+    "wallstack"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "wallstack": "./bin/wallstack.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    ".agents/",
+    ".codex/",
+    ".codex-plugin/",
+    ".wallstack/walls.json",
+    "playbooks/",
+    "templates/",
+    "evals/",
+    "docs/contracts/",
+    "docs/guide/",
+    "docs/CODEX_SETUP.md",
+    "docs/METHODOLOGY.md",
+    "docs/PRINCIPLES.md",
+    "plugin.json",
+    "README.md",
+    "AGENTS.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --experimental-websocket --test --test-concurrency=3 tests/*.test.mjs",
+    "validate": "node ./bin/wallstack.mjs validate",
+    "audit": "node ./bin/wallstack.mjs audit .",
+    "doctor": "node ./bin/wallstack.mjs doctor",
+    "status": "node ./bin/wallstack.mjs status",
+    "walls": "node ./bin/wallstack.mjs walls",
+    "garden": "node ./bin/wallstack.mjs garden --strict",
+    "demo": "node evals/boundary-demo.mjs"
+  }
+}

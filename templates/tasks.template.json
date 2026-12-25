@@ -1,0 +1,23 @@
+{
+  "change": "example-change-slug",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "branch": "feat/example-change-slug",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Define core types and failing unit tests for target behavior",
+      "status": "pending",
+      "dependsOn": [],
+      "files": [
+        "src/example.js",
+        "tests/example.test.js"
+      ],
+      "acceptanceCriteria": [
+        "Failing test reproduces missing behavior before implementation",
+        "Implementation passes all unit tests without mocking unit under test"
+      ],
+      "verificationCommand": "npm test",
+      "notes": ""
+    }
+  ]
+}
