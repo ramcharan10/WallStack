@@ -8,8 +8,8 @@
   "plugins": [
     {
       "name": "wallstack",
-      "version": "2.2.0",
-      "description": "Evidence-backed, token-budgeted Codex engineering harness (16 deep skills, 10 playbooks, 5 bounded TOML agents, 6 Codex 0.170 hooks).",
+      "version": "3.0.0",
+      "description": "Pre-write architecture walls, code-aware Git-snapshot verification, and adaptive Codex workflows with zero runtime dependencies.",
       "source": "."
     }
   ]

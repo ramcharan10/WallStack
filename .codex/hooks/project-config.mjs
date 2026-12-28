@@ -13,6 +13,7 @@ const fields = {
   postEditCommand: [isString, 'a string'],
   crossModelReviewCommand: [isString, 'a string'],
   strictEvidenceGate: [isBoolean, 'a boolean'],
+  ignoreDocOnlyChanges: [isBoolean, 'a boolean'],
   strictPostEdit: [isBoolean, 'a boolean'],
   strictAntiSkip: [isBoolean, 'a boolean'],
   agentsMdMaxLines: [value => Number.isInteger(value) && value > 0, 'a positive integer'],

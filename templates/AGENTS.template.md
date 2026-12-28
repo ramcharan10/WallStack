@@ -6,12 +6,12 @@
 ## Commands
 - Install: `<e.g. npm ci>`
 - Test: `<e.g. npm test>`
-- Typecheck / Lint: `<e.g. npm run typecheck && npm run lint>`
+- Check walls + tests: `wallstack check`
 - Build: `<e.g. npm run build>`
 
 ## Hard Invariants
 - Never bypass hooks (`--no-verify`) or skip failing tests (`.skip`, `xit`).
-- Every non-trivial fix requires fresh runtime test output after the final edit.
+- Every code change requires fresh verification output (`wallstack check` / `wallstack verify`) after the final edit.
 - Keep diffs minimal; delete dead paths instead of adding fallback layers.
 - Keep routine tests free of interactive approval prompts for unattended `codex exec` runs.
 
@@ -23,4 +23,4 @@
 
 ## Active Work
 - Active deltas live under `.wallstack/changes/<slug>/` (`delta.md`, `tasks.json`).
-- Invoke opt-in skills on demand (`$wallstack`, `$grill`, `$architect`, `$arena`, `$delta`, `$tdd`, `$debug`, `$review`, `$security`, `$deslop`, `$qa`, `$perf`, `$ship`, `$babysit`, `$handoff`, `$compound`).
+- Start complex work with `$wallstack` (or call `$grill`, `$review`, `$qa`, `$ship` directly).

@@ -118,8 +118,12 @@ if (skipHits.length > 0) {
 }
 
 // Only a project installation can opt into running a local shell command.
-const local = !process.env.PLUGIN_ROOT && !process.argv.includes('--global') &&
-  path.resolve(fileURLToPath(new URL('../../', import.meta.url))) === fs.realpathSync(root);
+const explicitProject = process.argv.includes('--project') || process.argv.includes('--project-dir') ||
+  process.argv.some((a) => a.startsWith('--project-dir='));
+const local = !process.env.PLUGIN_ROOT && !process.argv.includes('--global') && (
+  explicitProject ||
+  path.resolve(fileURLToPath(new URL('../../', import.meta.url))) === fs.realpathSync(root)
+);
 if (local && typeof config.postEditCommand === 'string' && config.postEditCommand.trim()) {
   try {
     execSync(config.postEditCommand, {

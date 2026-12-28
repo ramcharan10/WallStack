@@ -12,9 +12,11 @@ Invoke `$wallstack` when a task benefits from structured routing. Never inject c
 | Tier | Signal | Exact Action |
 | :--- | :--- | :--- |
 | **Tier 0 (Trivial)** | Clear intent, <20 LOC, single file, low risk | **Exit this router immediately.** Edit directly and run the relevant check (0 extra skill ceremony). |
-| **Tier 1 (Focused)** | Bug fix, isolated refactor, perf tuning, or UI polish | Emit 2-line Task Restatement -> load ONE playbook -> `$tdd`/`$debug`/`$perf` -> `$deslop` -> `$qa` -> `wallstack verify`. |
+| **Tier 1 (Focused)** | Bug fix, isolated refactor, perf tuning, or UI polish | Emit 2-line Task Restatement -> load ONE playbook -> `$tdd`/`$debug`/`$perf` -> `$deslop` -> `$qa` -> `wallstack check`. |
 | **Tier 2 (Feature / Arch)** | Multi-file change, API/schema impact, or fuzzy scope | `$grill` -> `$architect` (or `$arena` if contested) -> `$delta` -> worktree `$tdd` -> `$review` + `$security` -> `$deslop` -> `$ship` -> `$compound`. |
 | **Tier 3 (Batch / Overnight)** | >5 atomic tasks, migration, or metric optimization | `$delta` (`tasks.json`) -> `$handoff` / `wallstack loop` (or hillclimbing `--metric-cmd --revert-on-regress`) -> `$review` -> `$ship`. |
+
+Run any needed `wallstack` CLI commands (`check`, `verify`, `freeze`, `delta`, `arena`, `browse`) directly inside Codex—never bounce the user to a separate terminal.
 
 ## Step 2: 2-Line Task Restatement (Tier 1+ Mandatory)
 
@@ -24,7 +26,7 @@ Before modifying any file, output two lines:
 
 ## Step 3: Load ONE Matching Playbook
 
-Read **only** the single playbook matching the job:
+Read **only** the single playbook matching the job (locally or via `wallstack playbook <name>` when installed without copied playbooks):
 - Bug / regression -> `playbooks/bug-fix.md`
 - Feature -> `playbooks/feature.md`
 - Refactor -> `playbooks/refactor.md`

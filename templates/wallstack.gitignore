@@ -8,3 +8,5 @@
 /freeze.json
 /handoff.md
 /archive/
+/*.log
+/decisions*

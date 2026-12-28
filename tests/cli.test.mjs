@@ -33,7 +33,7 @@ function initTempGitRepo(prefix) {
 test('CLI --version, --help, status, and validate commands succeed', () => {
   const ver = runCli(['--version']);
   assert.equal(ver.status, 0);
-  assert.equal(ver.stdout.trim(), '2.2.0');
+  assert.equal(ver.stdout.trim(), '3.0.0');
 
   const walls = runCli(['walls']);
   assert.equal(walls.status, 0, walls.stdout + walls.stderr);
@@ -49,8 +49,13 @@ test('CLI --version, --help, status, and validate commands succeed', () => {
 
   const help = runCli(['--help']);
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /watch-pr/);
-  assert.match(help.stdout, /worktree/);
+  assert.match(help.stdout, /Core Commands:/);
+  assert.match(help.stdout, /wallstack --help --all/);
+
+  const helpAll = runCli(['--help', '--all']);
+  assert.equal(helpAll.status, 0);
+  assert.match(helpAll.stdout, /watch-pr/);
+  assert.match(helpAll.stdout, /worktree/);
 
   const status = runCli(['status', '--json', PACKAGE_ROOT]);
   assert.equal(status.status, 0, status.stderr);
@@ -62,19 +67,22 @@ test('CLI --version, --help, status, and validate commands succeed', () => {
   assert.match(val.stdout, /WallStack Validate — PASS/);
 });
 
-test('CLI Codex-only init preserves existing AGENTS.md unless --force, configures [features].hooks, and passes doctor', () => {
+test('CLI Codex-only init preserves existing AGENTS.md unless --force, configures [features].hooks, avoids repo clutter, and passes doctor', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-cli-init-'));
   try {
     fs.writeFileSync(path.join(tmp, 'AGENTS.md'), '# Custom User Rules\n- Run `npm test`\n', 'utf8');
 
-    const res1 = runCli(['init', '--configure-codex', tmp]);
+    const res1 = runCli(['init', tmp]);
     assert.equal(res1.status, 0, res1.stderr);
     assert.ok(fs.existsSync(path.join(tmp, '.agents', 'skills', 'arena', 'SKILL.md')));
     assert.ok(fs.existsSync(path.join(tmp, '.agents', 'skills', 'arena', 'agents', 'openai.yaml')));
     assert.ok(fs.existsSync(path.join(tmp, '.codex', 'agents', 'security-auditor.toml')));
-    assert.ok(fs.existsSync(path.join(tmp, '.codex', 'hooks', 'guard-patch.mjs')));
+    assert.equal(fs.existsSync(path.join(tmp, '.codex', 'hooks', 'guard-patch.mjs')), false, 'default CLI mode does not copy hook scripts');
+    assert.equal(fs.existsSync(path.join(tmp, 'playbooks')), false, 'init must not pollute repo root with playbooks/');
+    assert.equal(fs.existsSync(path.join(tmp, 'docs')), false, 'init must not pollute repo root with docs/');
     assert.ok(fs.existsSync(path.join(tmp, '.codex', 'hooks.json')));
     assert.ok(fs.existsSync(path.join(tmp, '.codex', 'config.toml')));
+    assert.ok(fs.existsSync(path.join(tmp, '.wallstack', 'walls.json')));
     const configEntries = fs.readdirSync(tmp).filter(name => name.startsWith('.') && !name.startsWith('._')).sort();
     assert.deepEqual(configEntries, ['.agents', '.codex', '.wallstack'], 'init must only create project configuration for WallStack and Codex');
 
@@ -84,8 +92,9 @@ test('CLI Codex-only init preserves existing AGENTS.md unless --force, configure
 
     assert.match(fs.readFileSync(path.join(tmp, 'AGENTS.md'), 'utf8'), /Custom User Rules/);
 
-    const res2 = runCli(['init', '--force', '--with-workflow', tmp]);
+    const res2 = runCli(['init', '--force', '--copy-hooks', '--with-workflow', tmp]);
     assert.equal(res2.status, 0, res2.stderr);
+    assert.ok(fs.existsSync(path.join(tmp, '.codex', 'hooks', 'guard-patch.mjs')));
     assert.ok(fs.existsSync(path.join(tmp, 'WORKFLOW.md')));
     assert.match(fs.readFileSync(path.join(tmp, 'AGENTS.md'), 'utf8'), /WallStack Budget/);
 
@@ -379,7 +388,7 @@ test('installer appends WallStack hooks after existing user hooks to preserve Co
     assert.equal(res.status, 0, res.stderr);
     const merged = JSON.parse(fs.readFileSync(path.join(codexDir, 'hooks.json'), 'utf8'));
     assert.equal(merged.hooks.SessionStart[0].hooks[0].command, 'echo user-first');
-    assert.match(merged.hooks.SessionStart[1].hooks[0].command, /session-context\.mjs/);
+    assert.equal(merged.hooks.SessionStart[1].hooks[0].command, 'wallstack hook session-context');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

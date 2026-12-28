@@ -11,12 +11,20 @@ import { runVerify } from '../lib/verify.mjs';
 function fixture(t, mode) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wallstack 'test $dir-")));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const binDir = path.join(tmp, 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(binDir, 'wallstack'),
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(PACKAGE_ROOT, 'bin/wallstack.mjs'))} "$@"\n`,
+    { mode: 0o755 }
+  );
   const root = path.join(tmp, 'repo');
   const cwd = path.join(root, 'packages/app');
   fs.mkdirSync(cwd, { recursive: true });
   if (mode !== 'non-git') execFileSync('git', ['init', '-b', 'fixture'], { cwd: root });
-  const install = mode === 'project' || mode === 'non-git' ? root : path.join(tmp, 'install');
-  runInit({ cwd: install, scope: mode === 'global' ? 'global' : 'project' });
+  const install = mode === 'project' || mode === 'project-copy' || mode === 'non-git' ? root : path.join(tmp, 'install');
+  const copyHooks = mode === 'project-copy' || mode === 'plugin';
+  runInit({ cwd: install, scope: mode === 'global' ? 'global' : 'project', copyHooks });
   writeJson(path.join(root, '.wallstack/config.json'), {
     strictEvidenceGate: true, strictAntiSkip: true, verifyCommand: 'node -v',
     postEditCommand: 'echo ok > ran-check', frozenPaths: ['packages/app/frozen']
@@ -25,11 +33,11 @@ function fixture(t, mode) {
   fs.copyFileSync(path.join(PACKAGE_ROOT, 'templates/walls.template.json'), path.join(root, '.wallstack/walls.json'));
   const { hooks } = JSON.parse(fs.readFileSync(path.join(install, '.codex/hooks.json')));
   const commands = Object.values(hooks).flat().flatMap(group => group.hooks.map(h => h.command));
-  const env = { ...process.env };
+  const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
   delete env.PLUGIN_ROOT;
   if (mode === 'plugin') env.PLUGIN_ROOT = install;
   function run(name, payload = {}, status = 0, launch = cwd) {
-    const command = commands.find(cmd => cmd.includes('/' + name + '.mjs'));
+    const command = commands.find(cmd => cmd.includes('/' + name + '.mjs') || cmd.includes('hook ' + name));
     const result = spawnSync('sh', ['-c', command], {
       cwd: launch, encoding: 'utf8', env, input: JSON.stringify({ cwd, ...payload })
     });
@@ -39,7 +47,7 @@ function fixture(t, mode) {
   return { cwd, root, run };
 }
 
-for (const mode of ['project', 'non-git', 'plugin', 'global']) {
+for (const mode of ['project', 'project-copy', 'non-git', 'plugin', 'global']) {
   test(mode + ' hooks find root policy and resolve relative files from the nested payload cwd', t => {
     const { cwd, root, run } = fixture(t, mode);
     assert.match(run('session-context').stdout, /FREEZE ACTIVE/);
@@ -61,12 +69,12 @@ for (const mode of ['project', 'non-git', 'plugin', 'global']) {
     const sensor = run('post-edit-sensor', { tool_input: { file_path: 'local.test.js' } }, 2, root);
     assert.match(sensor.stderr, /skipped\/focused/);
     assert.equal(JSON.parse(run('stop-evidence-gate', {}, 2).stdout).decision, 'block');
-    if (mode === 'project') {
+    if (mode === 'project' || mode === 'project-copy') {
       assert.equal(runVerify({ cwd: root }).passed, true);
       assert.deepEqual(JSON.parse(run('stop-evidence-gate').stdout), {});
     }
     run('post-edit-sensor');
-    assert.equal(fs.existsSync(path.join(root, 'ran-check')), mode === 'project' || mode === 'non-git');
+    assert.equal(fs.existsSync(path.join(root, 'ran-check')), mode === 'project' || mode === 'project-copy' || mode === 'non-git');
     assert.equal(fs.existsSync(path.join(cwd, 'ran-check')), false);
   });
 }
