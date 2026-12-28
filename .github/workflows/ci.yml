@@ -55,3 +55,6 @@ jobs:
 
       - name: Run WallStack doctor
         run: npm run doctor
+
+      - name: Run offline boundary demo and verify npm tarball contents
+        run: npm run demo && npm pack --dry-run

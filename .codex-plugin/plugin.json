@@ -1,7 +1,7 @@
 {
   "name": "wallstack",
-  "version": "2.2.0",
-  "description": "Evidence-backed, token-budgeted engineering harness built exclusively for OpenAI Codex: 16 deep skills, 10 playbooks, 5 bounded TOML agents, 6 Codex 0.170 hooks, and zero-dep CLI tooling.",
+  "version": "3.0.0",
+  "description": "Deterministic pre-write architecture walls, code-aware Git-snapshot verification, and adaptive workflows for OpenAI Codex. Zero runtime dependencies.",
   "author": {
     "name": "ramcharan10",
     "url": "https://github.com/ramcharan10/WallStack"
@@ -23,8 +23,8 @@
   "hooks": "./.codex/hooks.json",
   "interface": {
     "displayName": "WallStack",
-    "shortDescription": "Evidence-backed Codex engineering harness, hooks, and skills",
-    "longDescription": "WallStack turns OpenAI Codex CLI into a disciplined, measurable engineering harness: 16 deep opt-in skills ($wallstack, $grill, $architect, $arena, $delta, $tdd, $debug, $review, $security, $deslop, $qa, $perf, $ship, $babysit, $handoff, $compound), 10 task playbooks, 5 bounded Codex V2 TOML agents, 6 deterministic Bash + apply_patch hooks, and zero-dependency CLI tools for auditing, worktrees, PR babysitting, hillclimbing loops, and A/B benchmarking.",
+    "shortDescription": "Pre-write architecture walls, Git-snapshot proof gates, and Codex workflows",
+    "longDescription": "WallStack enforces architectural boundaries before OpenAI Codex writes to disk, verifies code changes against real Git snapshots, auto-discovers clean repo walls, and ships adaptive Codex workflows ($wallstack, $grill, $review, $qa, $ship + pro arena, loop, model-check, and browser QA engines) with zero runtime npm dependencies.",
     "developerName": "ramcharan10",
     "category": "Developer Tools",
     "capabilities": [
@@ -35,7 +35,7 @@
     "defaultPrompt": [
       "Use $wallstack to plan and implement this change with tests",
       "Use $grill to pressure-test this feature design before coding",
-      "Use $review and $deslop to audit my current branch before shipping"
+      "Use $review and $qa to verify my current branch before shipping"
     ],
     "websiteURL": "https://github.com/ramcharan10/WallStack",
     "supportURL": "https://github.com/ramcharan10/WallStack/issues"

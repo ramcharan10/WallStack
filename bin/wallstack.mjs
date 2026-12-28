@@ -4,8 +4,10 @@ import { cliProjectRoot } from '../.codex/hooks/project-root.mjs';
 import { cleanupArena, formatArenaScore, initArena, scoreArena } from '../lib/arena.mjs';
 import { formatAuditReport, runAudit } from '../lib/auditor.mjs';
 import { benchCommand } from './bench.mjs';
+import { printHelp, runHookDispatcher, runPlaybookCommand } from './cli-help.mjs';
 import { formatBlastRadiusReport, runBlastRadius } from '../lib/blast-radius.mjs';
 import { browseClick, browseEvaluate, browseGoto, browseScreenshot, browseStatus, browseText, startBrowse, stopBrowse } from '../lib/browse.mjs';
+import { formatCheckReport, runCheck } from '../lib/check.mjs';
 import { archiveDelta, formatDeltaList, initDelta, listDeltas } from '../lib/delta.mjs';
 import { formatDoctorReport, runDoctor } from '../lib/doctor.mjs';
 import { clearFreeze, getFreezeStatus, setFreeze } from '../lib/freeze.mjs';
@@ -19,12 +21,14 @@ import { formatStatusReport, runStatus } from '../lib/status.mjs';
 import { analyzeCodexRollout, discoverLatestCodexRollout, formatTraceReport } from '../lib/trace.mjs';
 import { formatValidateResult, runValidate } from '../lib/validator.mjs';
 import { formatVerifyResult, runVerify } from '../lib/verify.mjs';
+import { discoverWalls, formatDiscoverReport, writeDiscoveredWalls } from '../lib/walls-discover.mjs';
 import { checkWalls, formatWallsReport, initWalls, writeWallsBaseline } from '../lib/walls.mjs';
 import { formatWatchPrReport, runWatchPr } from '../lib/watch-pr.mjs';
 import { auditWorktrees, createWorktree, formatWorktreeAudit, formatWorktreeList, listWorktrees, pruneWorktrees } from '../lib/worktree.mjs';
 
 const BOOLEAN_FLAGS = new Set([
-  'force', 'json', 'dry-run', 'status', 'with-workflow', 'configure-codex',
+  'all', 'force', 'json', 'dry-run', 'status', 'with-workflow', 'configure-codex',
+  'no-codex', 'no-walls', 'plugin', 'copy-hooks', 'write', 'off', 'garden', 'walls-only',
   'revert-on-regress', 'allow-undeclared-files', 'diff', 'strict',
   'pilot', 'validate-only', 'create-delta', 'expect-fail', 'no-deadlock'
 ]);
@@ -45,71 +49,10 @@ function parseFlags(argv) {
   return { positional, flags };
 }
 
-function printHelp() {
-  process.stdout.write(`WallStack v${getPackageVersion()} — Evidence-Backed Engineering Harness for OpenAI Codex
-
-Usage:
-  wallstack <command> [options]
-
-Commands:
-  init       Install WallStack for Codex (16 skills, 10 playbooks, 5 TOML agents, 6 hooks, <=40-line AGENTS.md)
-             Options: --scope project|global --configure-codex --with-workflow --force
-  status     Show live repo dashboard (git, AGENTS.md budget, deltas, freeze, verification freshness)
-             Usage: wallstack status [dir] [--json]
-  delta      Manage brownfield deltas (.wallstack/changes/<slug>/)
-             Usage: wallstack delta init <slug> | list | archive <slug> [--force]
-  worktree   Manage isolated Codex git worktrees
-             Usage: wallstack worktree create <slug> [--base <ref>] | list | audit | prune [--dry-run]
-  watch-pr   Inspect active PR CI checks, mergeability, and review status via GitHub CLI
-             Usage: wallstack watch-pr [pr-number] [--json]
-  audit      Audit AGENTS.md bloat, redundancy & Codex stall traps + 6-axis readiness score
-             Usage: wallstack audit [dir] [--json]
-  doctor     Verify Node, Git, Codex CLI, 0.170 hooks.json schema, config.toml, agents, and skills
-             Usage: wallstack doctor [dir]
-  freeze     Restrict Bash AND Codex apply_patch edits to specific path(s)
-             Usage: wallstack freeze <path...> | wallstack freeze --status
-  unfreeze   Lift active directory freeze boundary
-  verify     Run verifyCommand, optional tasks.json file-inventory sensor, and stamp .wallstack/.last-verified
-             Usage: wallstack verify [dir] [--cmd "<command>"] [--tasks <tasks.json>] [--task-id <id>]
-  loop       Run Tier-3 fresh-context Codex loop (with optional metric checks)
-             Usage: wallstack loop <tasks.json> [--max-iterations N] [--max-consecutive-failures K]
-                    [--metric-cmd "<cmd>"] [--metric-goal higher|lower] [--holdout-cmd "<cmd>"]
-                    [--revert-on-regress] [--allow-undeclared-files] [--agent-cmd "<cmd>"] [--dry-run]
-  bench      Compare Codex conditions, replay Git history or validate pilot controls
-             Usage: wallstack bench <suite.json> [--compare-skill <candidate-SKILL.md>] [--dry-run] [--out report.json]
-                    wallstack bench <suite.json> --pilot [--validate-only | --dry-run] [--artifacts dir] [--json]
-                    wallstack bench --score results.json [--review-packet packet.json] [--reviews reviews.json]
-                    wallstack bench --from-pr [N] [--out <suite.json>]
-  walls        Check or initialize Layer-0 architecture & banned-API walls (.wallstack/walls.json)
-               Usage: wallstack walls [check] [dir] [--base trusted-ref] [--diff] [--json]
-                      wallstack walls init [--force] | wallstack walls baseline | wallstack walls prune
-  garden       Scan entropy: wall drift, skipped tests, suppressions, stale AGENTS.md, bloat
-               Usage: wallstack garden [dir] [--diff] [--strict] [--json]
-  blast-radius Compute reverse-importer graph, exported symbols, high-risk surfaces & test gaps
-               Usage: wallstack blast-radius [baseRef] [--json]
-  arena        Run double-blind multi-worktree bakeoff with position-swapped judge packets
-               Usage: wallstack arena init <slug> --brief "<goal>" [--candidates 2|3] [--base ref] [--verify-cmd cmd] [--holdout-cmd cmd]
-                      wallstack arena score <slug> [--json] | wallstack arena cleanup <slug>
-  trace        Audit Codex JSONL rollouts (0.16x/0.170+ & legacy) for incomplete checks and repeated failures
-               Usage: wallstack trace [rollout.jsonl] [--context-window N] [--json]
-  browse       Zero-dep headless Chrome CDP browser QA daemon (Node built-in WebSocket + fetch)
-               Usage: wallstack browse start | goto <url> | text [sel] | click <sel> | eval <js> | screenshot [out] | status | stop
-  model-check  Zero-dep BFS state-space model checker with Mermaid statecharts (+ optional TLC/Lean4)
-               Usage: wallstack model-check init [dest] | <spec.mjs|.tla|.lean> [--max-states N] [--expect-fail] [--no-deadlock] [--out-dir dir] [--json]
-  intake       Triage GitHub issues, match features and prepare a change plan
-               Usage: wallstack intake init-features [--force] | triage [issueNumber] [--issue-file path] [--create-delta] [--json]
-  validate     Self-validate Codex manifests, 0.170 hooks.json, TOML agents, walls, frontmatter & budgets
-
-Options:
-  -h, --help      Show help
-  -v, --version   Show version
-`);
-}
-
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 0 || args[0] === '-h' || args[0] === '--help' || args[0] === 'help') {
-    printHelp();
+    printHelp(args.includes('--all') || args.includes('-a'));
     process.exit(0);
   }
   if (args[0] === '-v' || args[0] === '--version') {
@@ -118,6 +61,11 @@ async function main() {
   }
 
   const command = args[0];
+  if (command === 'hook') {
+    runHookDispatcher(args.slice(1));
+    return;
+  }
+
   const { positional, flags } = parseFlags(args.slice(1));
 
   try {
@@ -126,12 +74,31 @@ async function main() {
         const res = runInit({
           scope: typeof flags.scope === 'string' ? flags.scope : 'project',
           force: Boolean(flags.force),
+          plugin: Boolean(flags.plugin),
+          copyHooks: Boolean(flags['copy-hooks']),
           withWorkflow: Boolean(flags['with-workflow']),
-          configureCodex: Boolean(flags['configure-codex']),
+          configureCodex: flags['no-codex'] ? false : true,
+          noWalls: Boolean(flags['no-walls']),
           cwd: positional[0] || undefined
         });
         process.stdout.write(formatInitSummary(res));
         process.exit(0);
+        break;
+      }
+      case 'check': {
+        const cwd = positional[0] || cliProjectRoot();
+        const res = runCheck({
+          cwd,
+          cmd: typeof flags.cmd === 'string' ? flags.cmd : undefined,
+          base: typeof flags.base === 'string' ? flags.base : undefined,
+          diff: Boolean(flags.diff),
+          garden: Boolean(flags.garden),
+          wallsOnly: Boolean(flags['walls-only']),
+          tasksFile: typeof flags.tasks === 'string' ? path.resolve(positional[0] || '.', flags.tasks) : undefined,
+          taskId: typeof flags['task-id'] === 'string' ? flags['task-id'] : undefined
+        });
+        process.stdout.write(flags.json ? `${JSON.stringify(res, null, 2)}\n` : formatCheckReport(res));
+        process.exit(res.ok ? 0 : 1);
         break;
       }
       case 'status': {
@@ -141,6 +108,11 @@ async function main() {
         } else {
           process.stdout.write(formatStatusReport(st));
         }
+        process.exit(0);
+        break;
+      }
+      case 'playbook': {
+        runPlaybookCommand(flags.list ? null : positional[0]);
         process.exit(0);
         break;
       }
@@ -226,6 +198,11 @@ async function main() {
         break;
       }
       case 'freeze': {
+        if (flags.off) {
+          const removed = clearFreeze(cliProjectRoot());
+          process.stdout.write(removed ? 'Freeze lifted.\n' : 'No active freeze found.\n');
+          process.exit(0);
+        }
         if (flags.status) {
           const active = getFreezeStatus(cliProjectRoot());
           process.stdout.write(
@@ -237,7 +214,7 @@ async function main() {
         }
         const saved = setFreeze(positional.map(file => path.resolve(file)), cliProjectRoot());
         process.stdout.write(
-          `Freeze activated (enforced on Bash + Codex apply_patch). Allowed paths: ${saved.allowedPaths.join(', ')}\nRun \`wallstack unfreeze\` to lift.\n`
+          `Freeze activated (enforced on Bash + Codex apply_patch). Allowed paths: ${saved.allowedPaths.join(', ')}\nRun \`wallstack freeze --off\` to lift.\n`
         );
         process.exit(0);
         break;
@@ -284,8 +261,23 @@ async function main() {
       }
       case 'walls': {
         const sub = positional[0];
+        if (sub === 'discover') {
+          const targetDir = positional[1] || cliProjectRoot();
+          if (flags.write) {
+            const written = writeDiscoveredWalls(targetDir, { force: Boolean(flags.force) });
+            process.stdout.write(
+              flags.json
+                ? `${JSON.stringify(written, null, 2)}\n`
+                : `${formatDiscoverReport(written.discovered)}\nWalls policy ${written.status}: ${written.dest}\nReview and commit this file.\n`
+            );
+          } else {
+            const report = discoverWalls(targetDir);
+            process.stdout.write(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatDiscoverReport(report));
+          }
+          process.exit(0);
+        }
         if (sub === 'baseline' || sub === 'prune') {
-          const result = writeWallsBaseline(positional[1] || cliProjectRoot(), {prune:sub === 'prune'});
+          const result = writeWallsBaseline(positional[1] || cliProjectRoot(), { prune: sub === 'prune' });
           console.log(flags.json ? JSON.stringify(result) : result.count + ' entries written to ' + result.dest + '. Review and commit the file.');
           process.exit(0);
         }
@@ -295,7 +287,7 @@ async function main() {
           process.exit(0);
         }
         const target = positional[0] === 'check' ? positional[1] : positional[0];
-        const report = checkWalls(target || cliProjectRoot(), {diffOnly:Boolean(flags.diff), base:flags.base});
+        const report = checkWalls(target || cliProjectRoot(), { diffOnly: Boolean(flags.diff), base: flags.base });
         process.stdout.write(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatWallsReport(report));
         process.exit(report.ok ? 0 : 1);
         break;

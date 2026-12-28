@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { computeTreeFingerprint, freshEvidence } from './evidence.mjs';
+import { computeTreeFingerprint, freshEvidence, hasNonDocChanges } from './evidence.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readWallstackConfig } from './project-config.mjs';
@@ -47,6 +47,11 @@ try {
 const tree = computeTreeFingerprint(cwd);
 
 if (tree?.dirtyCount === 0) {
+  process.stdout.write('{}\n');
+  process.exit(0);
+}
+
+if (tree && config.ignoreDocOnlyChanges !== false && !hasNonDocChanges(tree)) {
   process.stdout.write('{}\n');
   process.exit(0);
 }

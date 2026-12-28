@@ -9,6 +9,23 @@ dist/
 !.env.example
 .DS_Store
 ._*
+tmp/
+.tmp/
+
+# Editor, local AI agent & personal files (never commit to public repo)
+.claude/
+.cursor/
+.gemini/
+.vscode/
+.idea/
+CLAUDE.local.md
+AGENTS.local.md
+*.local
+*.local.*
+scratch/
+notes/
+*NOTES*.md
+*SCRATCH*.md
 
 # Private notes and source material
 research/
@@ -37,3 +54,5 @@ references/
 .wallstack/freeze.json
 .wallstack/handoff.md
 .wallstack/archive/
+.wallstack/*.log
+.wallstack/decisions*

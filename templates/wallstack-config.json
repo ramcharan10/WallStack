@@ -2,8 +2,9 @@
   "version": "1",
   "verifyCommand": "npm test",
   "postEditCommand": "",
-  "strictEvidenceGate": false,
-  "strictAntiSkip": false,
+  "strictEvidenceGate": true,
+  "ignoreDocOnlyChanges": true,
+  "strictAntiSkip": true,
   "crossModelReviewCommand": "",
   "agentsMdMaxLines": 40,
   "protectedBranches": [

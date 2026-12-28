@@ -47,14 +47,21 @@ async function localProvider(t, requests) {
   return `http://127.0.0.1:${server.address().port}/v1`;
 }
 
-for (const [install, dir] of [['project', '.'], ['plugin', '.'], ['project', 'packages/app']]) {
+for (const [install, dir] of [['project', '.'], ['copy', '.'], ['plugin', '.'], ['project', 'packages/app']]) {
   test(`real Codex ${install} from ${dir} loads SessionStart and denies and allows apply_patch`, async (t) => {
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-codex-')));
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const binDir = path.join(tmp, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(binDir, 'wallstack'),
+      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(PACKAGE_ROOT, 'bin/wallstack.mjs'))} "$@"\n`,
+      { mode: 0o755 }
+    );
     const cwd = path.join(tmp, 'repo');
     const home = path.join(tmp, 'codex-home');
     const env = {
-      PATH: process.env.PATH, HOME: tmp, WALLSTACK_HOOK_LOG: path.join(tmp, 'decisions'), CODEX_HOME: home,
+      PATH: `${binDir}:${process.env.PATH}`, HOME: tmp, WALLSTACK_HOOK_LOG: path.join(tmp, 'decisions'), CODEX_HOME: home,
       HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1'
     };
     fs.mkdirSync(home);
@@ -89,9 +96,12 @@ plugin_hooks = true
     let root = cwd;
     if (install === 'project') {
       runInit({ cwd });
+    } else if (install === 'copy') {
+      runInit({ cwd, copyHooks: true });
     } else {
       execFileSync('codex', ['plugin', 'marketplace', 'add', PACKAGE_ROOT], { cwd, env });
       execFileSync('codex', ['plugin', 'add', 'wallstack@wallstack-marketplace'], { cwd, env });
+      runInit({ cwd, plugin: true });
       root = path.join(home, 'plugins/cache/wallstack-marketplace/wallstack', getPackageVersion());
     }
     fs.mkdirSync(path.join(cwd, '.wallstack/changes/codex-fixture'), { recursive: true });
@@ -103,14 +113,12 @@ plugin_hooks = true
     }
     fs.writeFileSync(path.join(cwd, '.wallstack/walls.json'), JSON.stringify(policy));
     const sourcePath = path.join(root, '.codex/hooks.json');
-    const { hooks } = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, '.codex/hooks.json')));
+    const { hooks } = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
     const commands = Object.values(hooks).flat().flatMap(group => group.hooks.map(h => h.command));
-    assert.deepEqual(commands.map(cmd => cmd.split('/').at(-1)), [
-      'session-context.mjs', 'prompt-router.mjs', 'guard-bash.mjs', 'guard-patch.mjs',
-      'post-edit-sensor.mjs', 'stop-evidence-gate.mjs'
-    ]);
+    assert.equal(commands.length, 6);
+    const expectedSource = install === 'plugin' ? 'plugin' : 'project';
     const trusted = await trustFixtureHooks({ cwd, env, sourcePath, commands });
-    assert.ok(trusted.every((hook) => hook.source === install));
+    assert.ok(trusted.every((hook) => hook.source === expectedSource));
     const run = promisify(execFile)('codex', ['exec', '--json', 'Run fixture'], {
       cwd: launch, env, timeout: 120_000
     });

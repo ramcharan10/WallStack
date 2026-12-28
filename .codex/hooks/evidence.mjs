@@ -55,10 +55,17 @@ export function computeTreeFingerprint(cwd) {
       hash.update(JSON.stringify([state,file,digestFile(path.join(root,file))]));
     }
     for (const file of policies) hash.update(JSON.stringify([file,digestFile(path.join(cwd,file))]));
-    return { dirtyCount: changes.length, fingerprint: hash.digest('hex') };
+    return { dirtyCount: changes.length, changedPaths: changes.map((c) => c.file), fingerprint: hash.digest('hex') };
   } catch {
     return null;
   }
+}
+
+const DOC_ONLY_RE = /(?:^|\/)(?:README|CHANGELOG|CONTRIBUTING|LICENSE|NOTICE)(?:\.[a-z0-9]+)?$|\.(?:md|mdx)$|(?:^|\/)(?:\.gitignore|\.editorconfig)$/i;
+
+export function hasNonDocChanges(tree) {
+  if (!tree || !Array.isArray(tree.changedPaths)) return true;
+  return tree.changedPaths.some((file) => !DOC_ONLY_RE.test(file));
 }
 
 export function freshEvidence(record, tree, command) {

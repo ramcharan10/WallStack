@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,17 +11,36 @@ function locate(cwd, cli) {
   for (let dir = start; ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, '.git'))) return dir; // Includes linked worktrees.
     if (fs.existsSync(path.join(dir, '.wallstack'))) {
-      if (cli && fs.existsSync(path.join(dir, '.codex/hooks/project-root.mjs')) &&
-          fs.existsSync(path.join(dir, '.codex/hooks.json'))) return dir;
+      if (cli && fs.existsSync(path.join(dir, '.codex/hooks.json'))) return dir;
       fallback ??= dir;
     }
     if (dir === path.dirname(dir)) return cli ? start : fallback || start;
   }
 }
 
+function projectDirFlag() {
+  const idx = process.argv.indexOf('--project-dir');
+  if (idx !== -1 && process.argv[idx + 1]) return process.argv[idx + 1];
+  const eq = process.argv.find((a) => a.startsWith('--project-dir='));
+  return eq ? eq.slice('--project-dir='.length) : null;
+}
+
 export function projectRoot(cwd = process.cwd()) {
+  const relProjectDir = projectDirFlag();
+  if (relProjectDir) {
+    const start = path.resolve(cwd);
+    try {
+      const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+        cwd: start, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']
+      }).trim();
+      if (top) return path.resolve(top, relProjectDir);
+    } catch {
+      // Fall back to direct locate outside Git.
+    }
+    return path.resolve(locate(start, false), relProjectDir);
+  }
   // The installer binds subproject commands to the reviewed script location.
-  if (process.argv[2] === '--wallstack-project') {
+  if (process.argv.includes('--wallstack-project')) {
     const installed = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
     // Node canonicalizes the script path. Preserve the session's path spelling
     // when it reaches the same installation through a filesystem alias.

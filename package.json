@@ -1,7 +1,7 @@
 {
   "name": "wallstack",
-  "version": "2.2.0",
-  "description": "Architecture checks, Codex hooks and isolated task evaluations for Node.js and Git.",
+  "version": "3.0.0",
+  "description": "Deterministic pre-write architecture walls, Codex hooks, and Git-snapshot verification for OpenAI Codex.",
   "type": "module",
   "license": "MIT",
   "author": "ramcharan10",
@@ -48,11 +48,13 @@
   ],
   "scripts": {
     "test": "node --experimental-websocket --test --test-concurrency=3 tests/*.test.mjs",
+    "check": "node ./bin/wallstack.mjs check",
     "validate": "node ./bin/wallstack.mjs validate",
     "audit": "node ./bin/wallstack.mjs audit .",
     "doctor": "node ./bin/wallstack.mjs doctor",
     "status": "node ./bin/wallstack.mjs status",
     "walls": "node ./bin/wallstack.mjs walls",
+    "discover": "node ./bin/wallstack.mjs walls discover",
     "garden": "node ./bin/wallstack.mjs garden --strict",
     "demo": "node evals/boundary-demo.mjs"
   }

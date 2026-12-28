@@ -1,49 +1,38 @@
 # Set up WallStack for Codex
 
-Use the CLI with Git and Node.js 20 or newer. Live hooks require Codex CLI 0.170 or newer. For browser QA, use Node.js 22+ and Chrome or Chromium. Install the CLI from a local checkout with `npm pack` followed by `npm install -g /path/to/the-generated.tgz`, or invoke `node /path/to/WallStack/bin/wallstack.mjs` directly.
+Use WallStack with Git, Node.js 20+, and OpenAI Codex CLI 0.170+. Browser QA (`wallstack browse`) uses Node.js 22+ and Chrome or Chromium.
 
-## Project installation
+## 1. CLI setup (recommended)
 
-From the root of a trusted project, run the following commands.
+Install once globally, then initialize any trusted repository in one command:
 
 ```sh
-wallstack init --configure-codex
-wallstack walls init
-wallstack doctor
+npm install -g wallstack
+cd your-project
+wallstack init
 ```
 
-Inspect the diff before committing. The installer copies the skills, agents, hook scripts, playbooks and short contracts. It preserves the existing `AGENTS.md` and configuration by default. It refreshes managed scripts, upgrades recognized WallStack commands in place and appends missing handlers after existing hooks. Review changed commands in `/hooks` even when their positions stay the same. Use `--with-workflow` for a workflow starter. Review any use of `--force` first.
+`wallstack init`:
+- Auto-detects your test command (`package.json`, `pytest`, `go test ./...`, `cargo test`) and writes `.wallstack/config.json`.
+- Scans your real import graph via `wallstack walls discover` and writes a zero-false-positive starter `.wallstack/walls.json`.
+- Writes `.wallstack/.gitignore` so local verification records, freeze state, browser sessions, and benchmark logs stay out of Git (preserving any custom ignore rules even under `--force`).
+- Writes `.codex/hooks.json` pointing to clean `wallstack hook <name>` commands, enables `[features] hooks = true` and `plugin_hooks = true` in `.codex/config.toml` (pass `--no-codex` to skip), installs `.agents/skills/` and `.codex/agents/`, and runs `wallstack doctor`.
+- Does **not** pollute your repo root with `playbooks/` or `docs/contracts/`—skills read bundled playbooks via `wallstack playbook <name>`.
 
-Project setup adds `.wallstack/.gitignore` for local verification records, private benchmark files, browser state and other run outputs. Commit this file with shared policies and active changes. If you already have one, compare it with the [default exclusions](../templates/wallstack.gitignore). Even `--force` preserves your existing ignore rules. Git continues tracking files that were already committed.
+Inspect `.wallstack/walls.json` and `.wallstack/config.json`, commit them, then open `codex` and run `/hooks` once to approve the WallStack hooks. Upgrading later is just `npm install -g wallstack@latest` without modifying `.codex/hooks.json`.
 
-### Working in a package directory
+## 2. Codex Plugin setup (zero `.codex/` files in your repo)
 
-You can launch Codex from `packages/app`. The hooks read policy, freezes and evidence from the Git root. Outside Git they look for the closest ancestor with `.wallstack/`. Verification needs a Git snapshot.
-
-From a subdirectory, `wallstack verify`, `status`, `doctor`, `walls`, `blast-radius`, `freeze` and `unfreeze` default to the enclosing project. The verification command runs at its root. Relative edit targets, freeze arguments and the path to `--tasks` resolve from your current directory.
-
-```sh
-cd packages/app
-wallstack freeze src
-wallstack freeze --status
-wallstack verify
-wallstack unfreeze
-```
-
-The example restricts supported edits to `packages/app/src`. The Bash guard recognizes common commands and literal paths including quotes and escaped spaces. Shell expansion and arbitrary programs can change other files. Review the diff before committing.
-
-Install once at the Git root for shared policy. If a package needs its own installation, `wallstack init` inside that package binds its commands to its own scripts using a checkout-relative path. A separate parent installation can still apply its own rules. Review both layers with `/hooks` and check the stored paths after moving a package.
-
-## Plugin installation
-
-As an alternative, register a local checkout with Codex.
+Register WallStack directly from GitHub as a Codex plugin, then scaffold only `.wallstack/` per project:
 
 ```sh
-codex plugin marketplace add /path/to/WallStack
+codex plugin marketplace add ramcharan10/WallStack
 codex plugin add wallstack@wallstack-marketplace
+cd your-project
+npx wallstack init --plugin
 ```
 
-The plugin provides skills and hooks. Keep the separate CLI available for commands and use `wallstack walls init` in the target project. Avoid installing the same hooks twice. For plugin use ensure the following features are enabled in your Codex configuration.
+Enable plugin hooks in your Codex config (`~/.codex/config.toml` or `.codex/config.toml`):
 
 ```toml
 [features]
@@ -51,23 +40,52 @@ hooks = true
 plugin_hooks = true
 ```
 
+Avoid running both plugin hooks and project `.codex/hooks.json` hooks simultaneously on the same repo.
+
+## 3. Self-contained repo hooks (`--copy-hooks`)
+
+If your team prefers zero global CLI dependency on `PATH` and wants standalone hook scripts committed directly in Git:
+
+```sh
+wallstack init --copy-hooks
+```
+
+This copies the standalone `.codex/hooks/*.mjs` scripts into the project alongside `.codex/hooks.json`.
+
+## Working in a monorepo package directory
+
+You can launch Codex from `packages/app`. Hooks resolve policy, freezes, and evidence from the Git root unless you ran `wallstack init` inside that package (which binds hooks portably via `--project-dir 'packages/app'`).
+
+```sh
+cd packages/app
+wallstack freeze src
+wallstack check
+wallstack freeze --off
+```
+
 ## Review and enable hooks
 
-Open Codex in the project, review project trust and inspect `/hooks`. Approve only commands you have checked. Review changes to trusted handlers after upgrades. The static doctor checks configuration, while `node --test tests/codex-real-hooks.test.mjs` in this checkout exercises the installed client with a local response service.
+Open Codex in your project, review project trust, and inspect `/hooks`. Approve only commands you have checked.
 
-| Event | Handler | What to check |
+| Event | Handler | What it enforces |
 | --- | --- | --- |
-| SessionStart | `session-context` | Active changes, freeze state and last verification |
-| UserPromptSubmit | `prompt-router` | Short routing hints |
-| PreToolUse on Bash | `guard-bash` | Command safety checks and restricted paths |
-| PreToolUse on apply_patch | `guard-patch` | Proposed file contents, wall rules and restricted paths |
-| PostToolUse | `post-edit-sensor` | Optional project checks |
-| Stop | `stop-evidence-gate` | Verification evidence for dirty files |
+| SessionStart | `session-context` | Active changes, freeze state, and last verification |
+| UserPromptSubmit | `prompt-router` | Short routing hints (never injected into subagents) |
+| PreToolUse on Bash | `guard-bash` | Destructive command safety, `--no-verify` blocks, and freeze boundaries |
+| PreToolUse on apply_patch | `guard-patch` | Pre-write projection against wall rules, anti-skip, and frozen paths |
+| PostToolUse | `post-edit-sensor` | Secret leak hard-block, anti-skip check, and optional local `postEditCommand` |
+| Stop | `stop-evidence-gate` | Code-aware Git-snapshot verification gate (skips pure Markdown/doc edits) |
 
 ## Configuration
 
-Review the [starter settings](../templates/wallstack-config.json). Set `verifyCommand` to your actual regression command. Enable `strictEvidenceGate` to block an unverified stop, `strictAntiSkip` to check added test lines and `frozenPaths` to protect project paths on supported tool calls. Only a project installation runs `postEditCommand`, from the project root with the runner’s permissions. Review it before trusting the project and keep it fast. Plugin and global hooks still scan edits, but skip that shell command. Global installs bind hook scripts to the installation directory. If you move it, review the paths in `.codex/hooks.json` before enabling hooks.
+Review `.wallstack/config.json` ([starter template](../templates/wallstack-config.json)):
+- `verifyCommand` — your real regression command (auto-detected by `init`).
+- `strictEvidenceGate` — blocks unverified completion when code files changed (`true` by default when `init` detects a test runner).
+- `ignoreDocOnlyChanges` — `true` by default so pure Markdown/README edits do not trigger test gates.
+- `strictAntiSkip` — `true` by default to block newly added `.skip`/`.only`/`xit` lines in test files.
+- `frozenPaths` — permanent off-limits paths blocked on Bash and `apply_patch`.
+- `postEditCommand` — optional fast shell check executed **only** in explicitly trusted project installations (skipped by global and plugin hooks).
 
-An absent `.wallstack/config.json` uses defaults, including `npm test`. Invalid settings stop `doctor`, `verify`, `status`, the post-edit command and the first Stop check. Correct the reported field before rerunning. A passing `wallstack verify --cmd` only counts as fresh evidence when the command matches the configured command and the Git snapshot still matches.
+## Publishing to npm (maintainers)
 
-When moving an existing installation to WallStack, transfer project settings and policies into `.wallstack/`, update workflows and CLI calls, and remove superseded hook entries after review. Trust the final configuration in Codex.
+`.github/workflows/release.yml` runs the full test, wall, schema, and privacy suite and publishes via npm OIDC Trusted Publishing (`npm publish --provenance --access public`) when you push a `v*` tag (for example `git tag v3.0.0 && git push origin v3.0.0`), after configuring the GitHub repository as a Trusted Publisher in npmjs.com package settings.
