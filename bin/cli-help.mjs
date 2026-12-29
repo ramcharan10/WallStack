@@ -17,7 +17,11 @@ Usage:
 
 Core Commands:
   init      One-step setup: auto-detect test command, infer walls, wire Codex hooks, run doctor
-            Options: [--plugin | --copy-hooks] [--no-codex] [--no-walls] [--scope project|global] [--force]
+            Usage: wallstack init [dir] [--plugin | --copy-hooks] [--verify-cmd "<test command>"]
+                   [--no-codex] [--no-walls] [--scope project|global] [--with-workflow] [--force]
+            npx wallstack init copies local hooks. --plugin sets up project policy only.
+            --verify-cmd saves a trusted shell command and enables the verification gate.
+            --force replaces existing skills, agents, copied hooks and starter policy.
   check     Run architecture walls + verification tests in one pass (with optional --garden)
             Usage: wallstack check [dir] [--base ref] [--diff] [--walls-only] [--garden] [--json]
   freeze    Lock or lift allowed edit boundaries for Codex Bash + apply_patch

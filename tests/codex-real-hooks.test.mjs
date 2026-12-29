@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
+import { listenFixture } from './fixture-server.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -42,9 +42,7 @@ async function localProvider(t, requests) {
     res.end();
   });
   t.after(() => server.close());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  return `http://127.0.0.1:${server.address().port}/v1`;
+  return (await listenFixture(server)) + '/v1';
 }
 
 for (const [install, dir] of [['project', '.'], ['copy', '.'], ['plugin', '.'], ['project', 'packages/app']]) {

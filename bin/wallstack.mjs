@@ -61,6 +61,10 @@ async function main() {
   }
 
   const command = args[0];
+  if (command === 'init' && (args.includes('-h') || args.includes('--help'))) {
+    printHelp();
+    return;
+  }
   if (command === 'hook') {
     runHookDispatcher(args.slice(1));
     return;
@@ -71,11 +75,21 @@ async function main() {
   try {
     switch (command) {
       case 'init': {
+        const valid = new Set(['scope', 'force', 'plugin', 'copy-hooks', 'with-workflow', 'configure-codex', 'no-codex', 'no-walls', 'verify-cmd']);
+        for (const [key, value] of Object.entries(flags)) {
+          if (!valid.has(key)) throw new Error(`Unknown init option --${key}. See wallstack init --help.`);
+          if (BOOLEAN_FLAGS.has(key) ? value !== true : typeof value !== 'string' || !value.trim()) {
+            throw new Error(`Invalid value for --${key}. See wallstack init --help.`);
+          }
+        }
+        if (positional.length > 1 || positional[0]?.startsWith('-')) throw new Error('Usage: wallstack init [dir] [options]');
         const res = runInit({
           scope: typeof flags.scope === 'string' ? flags.scope : 'project',
           force: Boolean(flags.force),
           plugin: Boolean(flags.plugin),
-          copyHooks: Boolean(flags['copy-hooks']),
+          // npm exec temporarily places the CLI on PATH. Codex starts after that PATH is gone.
+          copyHooks: Boolean(flags['copy-hooks']) || (!flags.plugin && process.env.npm_command === 'exec'),
+          verifyCommand: flags['verify-cmd'],
           withWorkflow: Boolean(flags['with-workflow']),
           configureCodex: flags['no-codex'] ? false : true,
           noWalls: Boolean(flags['no-walls']),

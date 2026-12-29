@@ -36,6 +36,7 @@ references/
 *PODCAST*.md
 *INSPIRATION*.md
 .codex/config.toml
+.codex/log/
 .codex/auth.json
 .codex/sessions/
 *.pem

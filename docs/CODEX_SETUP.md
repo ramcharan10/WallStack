@@ -2,7 +2,19 @@
 
 Use WallStack with Git, Node.js 20+, and OpenAI Codex CLI 0.170+. Browser QA (`wallstack browse`) uses Node.js 22+ and Chrome or Chromium.
 
-## 1. CLI setup (recommended)
+## 1. One project with npm
+
+Run this in the root of a trusted Git project.
+
+```sh
+npx wallstack@latest init
+```
+
+With npx, setup automatically copies the hooks. They run directly with Node after npm exits. When using the global CLI, pass `--copy-hooks` to get the same behavior. In Codex, review project trust and use `/hooks` to approve the handlers. Try `$wallstack` with a concrete task, then run `npx wallstack check` after the edit. Prefix any `wallstack` command in this guide with `npx` if the CLI is not on PATH.
+
+Review new and updated files before committing. A normal installation preserves existing skill, agent and script files with matching names. Check for conflicts before approving hooks. Use `--force` only if you intend to replace your skills, agents, copied hooks, starter policy and AGENTS.md. It preserves your custom `.wallstack/.gitignore`.
+
+## 2. Global CLI
 
 Install once globally, then initialize any trusted repository in one command:
 
@@ -13,15 +25,15 @@ wallstack init
 ```
 
 `wallstack init`:
-- Auto-detects your test command (`package.json`, `pytest`, `go test ./...`, `cargo test`) and writes `.wallstack/config.json`.
-- Scans your real import graph via `wallstack walls discover` and writes a zero-false-positive starter `.wallstack/walls.json`.
+- Detects a test command from a package script, Python project, Go module, Rust crate or Swift package with tests. Review `.wallstack/config.json` before running the command.
+- Proposes starter rules from source files and import patterns in `.wallstack/walls.json`. Inspect them with `wallstack walls`.
 - Writes `.wallstack/.gitignore` so local verification records, freeze state, browser sessions, and benchmark logs stay out of Git (preserving any custom ignore rules even under `--force`).
-- Writes `.codex/hooks.json` pointing to clean `wallstack hook <name>` commands, enables `[features] hooks = true` and `plugin_hooks = true` in `.codex/config.toml` (pass `--no-codex` to skip), installs `.agents/skills/` and `.codex/agents/`, and runs `wallstack doctor`.
+- Merges handlers into `.codex/hooks.json`, enables `hooks` and `plugin_hooks` in `.codex/config.toml`, installs skills and agents, and runs `wallstack doctor`. The `--no-codex` option skips the TOML edit only.
 - Does **not** pollute your repo root with `playbooks/` or `docs/contracts/`—skills read bundled playbooks via `wallstack playbook <name>`.
 
 Inspect `.wallstack/walls.json` and `.wallstack/config.json`, commit them, then open `codex` and run `/hooks` once to approve the WallStack hooks. Upgrading later is just `npm install -g wallstack@latest` without modifying `.codex/hooks.json`.
 
-## 2. Codex Plugin setup (zero `.codex/` files in your repo)
+## 3. Codex plugin
 
 Register WallStack directly from GitHub as a Codex plugin, then scaffold only `.wallstack/` per project:
 
@@ -40,17 +52,34 @@ hooks = true
 plugin_hooks = true
 ```
 
-Avoid running both plugin hooks and project `.codex/hooks.json` hooks simultaneously on the same repo.
+Review `/hooks` and type `$` to select WallStack. Avoid running both plugin hooks and project WallStack hooks in the same repo. The plugin supplies skills and hooks. Use `npx wallstack` for terminal commands. Project-local agent definitions are installed by the CLI modes above.
 
-## 3. Self-contained repo hooks (`--copy-hooks`)
+## Web apps
 
-If your team prefers zero global CLI dependency on `PATH` and wants standalone hook scripts committed directly in Git:
+For JavaScript and TypeScript apps, check the detected test script and package manager. Use a noninteractive script that exits after one run. For example, if your app defines a `test:ci` script, set it during setup.
 
 ```sh
-wallstack init --copy-hooks
+npx wallstack init --copy-hooks --verify-cmd "npm run test:ci"
 ```
 
-This copies the standalone `.codex/hooks/*.mjs` scripts into the project alongside `.codex/hooks.json`.
+After editing, run `npx wallstack check`. Use the browser to verify the affected user journey, including small screens and error states. Test server-side authorization and data rules separately.
+
+## iOS apps and Swift packages
+
+For a Swift package with tests, review the detected `swift test` command. For an Xcode app, use the shared scheme and simulator from your working test command. On a Mac with Xcode, `xcodebuild -list` lists schemes and `xcrun simctl list devices available` lists simulators. Adapt both names in this example.
+
+```sh
+npx wallstack init --copy-hooks --verify-cmd 'xcodebuild test -scheme MyApp -destination "platform=iOS Simulator,name=iPhone 16"'
+npx wallstack check
+```
+
+Add `-workspace MyApp.xcworkspace` or `-project MyApp.xcodeproj` if needed. Use `--plugin` in place of `--copy-hooks` for an existing plugin install. Xcode-only projects need an explicit test command to enable the strict gate. Setup saves the command without running it. Keep secrets out of the command and ignore local build products in Git so the source snapshot stays stable.
+
+Swift checks use file length and line patterns, including a suggested UI import restriction for clean domain or core folders. They cannot resolve a Swift module graph. Run XCTest or Swift Testing and verify the affected flow in Simulator or on a device.
+
+## Other test runners
+
+Pass a trusted, single-line shell command with `init --verify-cmd`. Repeating this option updates `verifyCommand` and turns on `strictEvidenceGate` while preserving other policy settings. Leave out `--force`. You can also edit those two fields directly.
 
 ## Working in a monorepo package directory
 
@@ -86,6 +115,6 @@ Review `.wallstack/config.json` ([starter template](../templates/wallstack-confi
 - `frozenPaths` — permanent off-limits paths blocked on Bash and `apply_patch`.
 - `postEditCommand` — optional fast shell check executed **only** in explicitly trusted project installations (skipped by global and plugin hooks).
 
-## Publishing to npm (maintainers)
+## Local releases
 
-`.github/workflows/release.yml` runs the full test, wall, schema, and privacy suite and publishes via npm OIDC Trusted Publishing (`npm publish --provenance --access public`) when you push a `v*` tag (for example `git tag v3.0.0 && git push origin v3.0.0`), after configuring the GitHub repository as a Trusted Publisher in npmjs.com package settings.
+The [maintainer guide](https://github.com/ramcharan10/WallStack/blob/main/CONTRIBUTING.md) covers release checks and direct npm publishing.

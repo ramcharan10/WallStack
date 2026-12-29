@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+      # This patch is released locally after the complete validation suite.
+      - '!v3.0.1'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -29,6 +31,13 @@ jobs:
           node-version: 22
           registry-url: 'https://registry.npmjs.org'
 
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.19.0 && npm --version
+
+      - name: Check the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+
       - name: Install OpenAI Codex CLI
         run: npm install -g @openai/codex && codex --version
 
@@ -42,16 +51,20 @@ jobs:
           npm run garden
           npm run demo
 
-      - name: Pack release tarball and compute SHA-256 checksum
+      - name: Validate the packed files and compute the SHA-256 checksum
         run: |
-          mkdir -p release-assets
-          TARBALL=$(npm pack --pack-destination release-assets | tail -n 1)
-          (cd release-assets && shasum -a 256 "$TARBALL" > SHA256SUMS.txt)
-          cat release-assets/SHA256SUMS.txt
+          ASSETS=$(mktemp -d)
+          TARBALL=$(npm pack --silent --pack-destination "$ASSETS")
+          [[ "$TARBALL" =~ ^wallstack-[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?\.tgz$ ]]
+          tar -xzf "$ASSETS/$TARBALL" -C "$ASSETS"
+          node bin/wallstack.mjs validate "$ASSETS/package"
+          (cd "$ASSETS" && shasum -a 256 "$TARBALL" > SHA256SUMS.txt)
+          echo "RELEASE_TARBALL=$ASSETS/$TARBALL" >> "$GITHUB_ENV"
+          echo "RELEASE_CHECKSUM=$ASSETS/SHA256SUMS.txt" >> "$GITHUB_ENV"
 
       - name: Publish to npm via OIDC Trusted Publishing
         if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
-        run: npm publish --provenance --access public
+        run: npm publish "$RELEASE_TARBALL" --provenance --access public
 
       - name: Attach tarball and checksums to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
@@ -60,7 +73,7 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+            gh release upload "$TAG" "$RELEASE_TARBALL" "$RELEASE_CHECKSUM" --clobber
           else
-            gh release create "$TAG" release-assets/* --generate-notes
+            gh release create "$TAG" "$RELEASE_TARBALL" "$RELEASE_CHECKSUM" --verify-tag --notes "WallStack $TAG includes the npm package and its SHA-256 checksum."
           fi

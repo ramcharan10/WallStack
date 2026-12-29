@@ -18,8 +18,15 @@ test('WallStack ships a single dependency-free CLI and matching plugin manifests
 
 test('published files contain runtime inputs and omit local materials', () => {
   const pkg = JSON.parse(readFileSync('package.json'));
-  for (const rel of ['AGENTS.md','.wallstack/walls.json','.codex/','.agents/','docs/guide/','docs/contracts/']) {
+  for (const rel of [
+    'AGENTS.md', '.wallstack/walls.json', '.codex/agents/', '.codex/hooks/', '.codex/hooks.json',
+    '.codex/config.template.toml', '.codex-plugin/plugin.json', '.agents/plugins/marketplace.json',
+    '.agents/skills/', 'docs/guide/', 'docs/contracts/'
+  ]) {
     assert.ok(pkg.files.includes(rel), rel);
+  }
+  for (const rel of ['.agents/', '.codex/', '.codex-plugin/']) {
+    assert.ok(!pkg.files.includes(rel), rel);
   }
   assert.ok(!pkg.files.includes('docs/'));
   assert.ok(!pkg.files.includes('references/'));

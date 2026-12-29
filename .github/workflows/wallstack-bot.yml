@@ -14,8 +14,11 @@ jobs:
   triage:
     if: >-
       (github.event_name == 'issues' && github.event.label.name == 'wallstack-auto') ||
-      (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/wallstack triage'))
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+        startsWith(github.event.comment.body, '/wallstack triage'))
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +29,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          node ./bin/wallstack.mjs intake triage "$ISSUE_NUMBER" --create-delta --json > triage.json
+          node ./bin/wallstack.mjs intake triage "$ISSUE_NUMBER" --json > triage.json
           node -e "const fs=require('fs'); console.log(JSON.parse(fs.readFileSync('triage.json','utf8')).commentMarkdown)" > comment.md
           gh issue comment "$ISSUE_NUMBER" --body-file comment.md

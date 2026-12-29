@@ -1,6 +1,6 @@
 {
   "name": "wallstack",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Deterministic pre-write architecture walls, Codex hooks, and Git-snapshot verification for OpenAI Codex.",
   "type": "module",
   "license": "MIT",
@@ -29,9 +29,13 @@
   "files": [
     "bin/",
     "lib/",
-    ".agents/",
-    ".codex/",
-    ".codex-plugin/",
+    ".agents/plugins/marketplace.json",
+    ".agents/skills/",
+    ".codex/agents/",
+    ".codex/config.template.toml",
+    ".codex/hooks.json",
+    ".codex/hooks/",
+    ".codex-plugin/plugin.json",
     ".wallstack/walls.json",
     "playbooks/",
     "templates/",
@@ -47,7 +51,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --experimental-websocket --test --test-concurrency=3 tests/*.test.mjs",
+    "ci:local": "node scripts/local-ci.mjs",
+    "test": "node --experimental-websocket --test --test-concurrency=1 tests/*.test.mjs",
     "check": "node ./bin/wallstack.mjs check",
     "validate": "node ./bin/wallstack.mjs validate",
     "audit": "node ./bin/wallstack.mjs audit .",
@@ -56,6 +61,7 @@
     "walls": "node ./bin/wallstack.mjs walls",
     "discover": "node ./bin/wallstack.mjs walls discover",
     "garden": "node ./bin/wallstack.mjs garden --strict",
-    "demo": "node evals/boundary-demo.mjs"
+    "demo": "node evals/boundary-demo.mjs",
+    "release:local": "node scripts/local-ci.mjs --release"
   }
 }
