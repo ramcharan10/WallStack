@@ -132,6 +132,26 @@ test('Bash respects quoted operands, directory changes and malformed input', t =
   assert.equal(malformed.status, 2);
 });
 
+test('Bash checks literal commands inside conditionals and execution prefixes, leaving arguments alone', t => {
+  const { bash } = project(t);
+  for (const [command, reason] of [
+    ['if true; then git push -f origin main; fi', /protected branch/],
+    ['if git commit -n -m example; then echo done; fi', /Bypassing git hooks/],
+    ['time -p git push --force origin main', /protected branch/],
+    ['exec env NAME=value command git commit -n', /Bypassing git hooks/],
+    ['while true; do touch db/item; break; done', /frozen path/],
+    ['{ rm -rf /; }', /Catastrophic deletion/]
+  ]) {
+    const result = bash(command);
+    assert.equal(result.status, 2, command);
+    assert.match(result.stderr, reason);
+  }
+  for (const command of ['echo "if git push -f origin main"', 'printf "%s" "exec git commit -n"',
+    'if git status; then git push origin main; fi', 'time git push -f origin feature']) {
+    assert.equal(bash(command).status, 0, command);
+  }
+});
+
 test('post-edit scans every patch destination, including untracked and staged additions', t => {
   const { write, git, hook, cwd } = project(t);
   const sample = 'AKIA' + '0'.repeat(16);

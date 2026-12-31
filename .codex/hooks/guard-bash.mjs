@@ -80,11 +80,31 @@ function block(reason) {
   process.exit(2);
 }
 
+// Only peel prefixes in command position. Arguments to echo, printf and
+// other programs can contain Git examples that must remain ordinary data.
+function commandIndex(words) {
+  let i = 0;
+  while (i < words.length) {
+    const token = words[i];
+    if (['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{'].includes(token) ||
+        /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      i++;
+      continue;
+    }
+    const prefix = path.basename(token);
+    if (!['env', 'sudo', 'command', 'exec', 'time'].includes(prefix)) break;
+    i++;
+    if ((prefix === 'command' || prefix === 'time') && words[i] === '-p') i++;
+    if (prefix === 'env' && ['-i', '--ignore-environment'].includes(words[i])) i++;
+    if (words[i] === '--') i++;
+  }
+  return i;
+}
+
 function checkCatastrophicDeletion(cmd) {
   for (const { words: tokens } of mutationSegments(cmd)) {
     if (tokens.length === 0) continue;
-    let i = 0;
-    while (tokens[i] === 'sudo' || tokens[i] === 'env' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i] || '')) i++;
+    const i = commandIndex(tokens);
     if (path.basename(tokens[i] || '') !== 'rm') continue;
     let recursive = false;
     let force = false;
@@ -113,8 +133,7 @@ function checkCatastrophicDeletion(cmd) {
 }
 
 function gitCommand(words, cwd) {
-  let i = 0;
-  while (['env', 'sudo', 'command'].includes(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] || '')) i++;
+  let i = commandIndex(words);
   if (path.basename(words[i] || '') !== 'git') return null;
   i++;
   while (words[i]?.startsWith('-')) {
@@ -226,8 +245,7 @@ function* mutationSegments(cmd) {
 function checkMutations(command, root, cwd, paths, freeze) {
   for (const { words, outputs } of mutationSegments(command)) {
     for (const output of outputs) if (output !== '/dev/null') paths.check(path.resolve(cwd, output));
-    let i = 0;
-    while (['sudo', 'env', 'command'].includes(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] || '')) i++;
+    const i = commandIndex(words);
     const git = gitCommand(words, cwd);
     const fileOp = ['mv', 'rm', 'restore'].includes(git?.sub);
     const bin = fileOp ? git.sub : path.basename(words[i] || '');
