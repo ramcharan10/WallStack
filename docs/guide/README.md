@@ -8,3 +8,4 @@
 6. [Run bounded tasks safely](06-overnight-and-hillclimbing.md)
 7. [Evaluate a rule or skill](07-evaluating-rules.md)
 8. [Diagnose common failures](08-recipes-and-codex-pitfalls.md)
+9. [Set up Android, iOS and web projects](09-platforms.md)

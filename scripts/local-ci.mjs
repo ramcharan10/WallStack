@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PACKAGE_ROOT, getPackageVersion, readJsonSafe } from '../lib/paths.mjs';
+import { reviewSettings } from '../.codex/hooks/wall-policy.mjs';
 import { checkInstalledPackage } from './installed-package.mjs';
 import { integrity, publishVerified, stageRelease } from './release.mjs';
 
@@ -36,6 +37,12 @@ try {
   console.log(`Local CI for WallStack ${version} with Node ${process.version}`);
   const bundled = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin';
   if (process.platform === 'darwin' && fs.existsSync(path.join(bundled, 'codex'))) env.PATH += path.delimiter + bundled;
+
+  // Without a hosted runner, check the tree against the reviewed branch's wall policy.
+  const { base } = reviewSettings(PACKAGE_ROOT);
+  if (base && base.commit !== base.head) {
+    run(`walls since ${base.ref}`, process.execPath, ['bin/wallstack.mjs', 'walls', '--base', base.commit]);
+  }
 
   if (release) {
     if (!npm('source validation', 'run', 'validate')) throw new Error('Source validation failed.');

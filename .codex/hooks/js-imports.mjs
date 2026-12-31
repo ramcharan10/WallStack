@@ -111,3 +111,29 @@ export function jsImports(lines) {
   }
   return edges;
 }
+
+export function componentImports(content) {
+  const imports = [];
+  const source = content.replace(/<!--[\s\S]*?-->/g, s => s.replace(/[^\n]/g, ' '));
+  for (const script of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
+    const start = script.index + script[0].indexOf('>') + 1;
+    const offset = source.slice(0, start).split('\n').length - 1;
+    for (const edge of jsImports(script[1].split('\n'))) {
+      imports.push({ ...edge, line: edge.line + offset });
+    }
+  }
+  return imports;
+}
+
+export function isWebClient(file, content) {
+  if (/(?:^|\/)(?:client|browser)\/|\.client\.[^/]+$/i.test(file)) return true;
+  if (!content.includes('use client')) return false;
+  const list = tokens(content);
+  for (let i = 0; i < list.length && ['"', "'"].includes(list[i].value); i++) {
+    const next = list[i + 1];
+    if (next && next.value !== ';' && next.line === list[i].line) return false;
+    if (list[i].literal === 'use client') return true;
+    if (next?.value === ';') i++;
+  }
+  return false;
+}

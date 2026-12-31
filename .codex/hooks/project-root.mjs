@@ -25,6 +25,13 @@ function projectDirFlag() {
   return eq ? eq.slice('--project-dir='.length) : null;
 }
 
+function sessionPath(cwd, installed) {
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    if (dir === installed || fs.realpathSync(dir) === installed) return dir;
+    if (dir === path.dirname(dir)) return installed;
+  }
+}
+
 export function projectRoot(cwd = process.cwd()) {
   const relProjectDir = projectDirFlag();
   if (relProjectDir) {
@@ -33,7 +40,7 @@ export function projectRoot(cwd = process.cwd()) {
       const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
         cwd: start, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']
       }).trim();
-      if (top) return path.resolve(top, relProjectDir);
+      if (top) return sessionPath(start, path.resolve(top, relProjectDir));
     } catch {
       // Fall back to direct locate outside Git.
     }
@@ -44,10 +51,7 @@ export function projectRoot(cwd = process.cwd()) {
     const installed = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
     // Node canonicalizes the script path. Preserve the session's path spelling
     // when it reaches the same installation through a filesystem alias.
-    for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
-      if (dir === installed || fs.realpathSync(dir) === installed) return dir;
-      if (dir === path.dirname(dir)) return installed;
-    }
+    return sessionPath(cwd, installed);
   }
   return locate(cwd, false);
 }

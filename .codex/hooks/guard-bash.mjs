@@ -2,6 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readFreeze } from './project-config.mjs';
+import { reviewSettings } from './wall-policy.mjs';
+import { editPaths } from './edit-paths.mjs';
 import { projectRoot } from './project-root.mjs';
 
 const MAX_STDIN_BYTES = 1024 * 1024;
@@ -23,7 +26,7 @@ function readStdinBounded(maxBytes = MAX_STDIN_BYTES) {
       n = fs.readSync(0, chunk, 0, chunk.length, null);
     } catch (err) {
       if (err.code === 'EAGAIN') continue;
-      break;
+      block('Cannot read PreToolUse input.');
     }
     if (n === 0) break;
     total += n;
@@ -33,22 +36,10 @@ function readStdinBounded(maxBytes = MAX_STDIN_BYTES) {
   if (oversized) return { oversized: true, payload: {} };
   try {
     const raw = Buffer.concat(parts).toString('utf8').trim();
-    return { oversized: false, payload: raw ? JSON.parse(raw) : {} };
+    return { oversized: false, payload: JSON.parse(raw) };
   } catch {
-    return { oversized: false, payload: {} };
+    block('Invalid PreToolUse JSON.');
   }
-}
-
-function readJsonSafe(filePath) {
-  try {
-    return fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf8')) : null;
-  } catch {
-    return null;
-  }
-}
-
-function stripQuotedText(cmd) {
-  return cmd.replace(/'[^']*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""');
 }
 
 function unwrapCommand(cmd) {
@@ -90,12 +81,11 @@ function block(reason) {
 }
 
 function checkCatastrophicDeletion(cmd) {
-  for (const seg of stripQuotedText(cmd).split(/[;&|]+/)) {
-    const tokens = seg.trim().split(/\s+/).filter(Boolean);
+  for (const { words: tokens } of mutationSegments(cmd)) {
     if (tokens.length === 0) continue;
     let i = 0;
     while (tokens[i] === 'sudo' || tokens[i] === 'env' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i] || '')) i++;
-    if (tokens[i] !== 'rm') continue;
+    if (path.basename(tokens[i] || '') !== 'rm') continue;
     let recursive = false;
     let force = false;
     const targets = [];
@@ -122,20 +112,32 @@ function checkCatastrophicDeletion(cmd) {
   return null;
 }
 
+function gitCommand(words, cwd) {
+  let i = 0;
+  while (['env', 'sudo', 'command'].includes(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] || '')) i++;
+  if (path.basename(words[i] || '') !== 'git') return null;
+  i++;
+  while (words[i]?.startsWith('-')) {
+    if (cwd && words[i] === '-C' && words[i + 1]) cwd = path.resolve(cwd, words[i + 1]);
+    if (cwd && words[i].startsWith('-C') && words[i].length > 2) cwd = path.resolve(cwd, words[i].slice(2));
+    i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'].includes(words[i]) ? 2 : 1;
+  }
+  return { sub: words[i], rest: words.slice(i + 1), cwd };
+}
+
 function checkProtectedForcePush(cmd, cwd, protectedBranches) {
-  for (const seg of stripQuotedText(cmd).split(/[;&|]+/)) {
-    const tokens = seg.trim().split(/\s+/).filter(Boolean);
-    const gitIdx = tokens.indexOf('git');
-    if (gitIdx === -1 || tokens[gitIdx + 1] !== 'push') continue;
-    const rest = tokens.slice(gitIdx + 2);
+  for (const { words: tokens } of mutationSegments(cmd)) {
+    const git = gitCommand(tokens, cwd);
+    if (git?.sub !== 'push') continue;
+    const { rest } = git;
     const hasForce = rest.some((t) => t === '-f' || t === '--force' || t.startsWith('--force-with-lease') || t.startsWith('+'));
     if (!hasForce) continue;
     const explicit = rest.filter((t) => !t.startsWith('-')).slice(1).map((r) => r.replace(/^\+/, '').split(':').pop()).filter(Boolean);
     for (const branch of explicit) {
-      if (protectedBranches.includes(branch)) return `Force-pushing to protected branch "${branch}" is prohibited.`;
+      if (protectedBranches.includes(branch.replace(/^refs\/heads\//, ''))) return `Force-pushing to protected branch "${branch}" is prohibited.`;
     }
     if (explicit.length === 0) {
-      const cur = getCurrentBranch(cwd);
+      const cur = getCurrentBranch(git.cwd);
       if (protectedBranches.includes(cur)) return `Force-pushing while on protected branch "${cur}" is prohibited.`;
     }
   }
@@ -143,13 +145,11 @@ function checkProtectedForcePush(cmd, cwd, protectedBranches) {
 }
 
 function checkNoVerifyBypass(cmd) {
-  for (const seg of stripQuotedText(cmd).split(/[;&|]+/)) {
-    const tokens = seg.trim().split(/\s+/).filter(Boolean);
-    const gitIdx = tokens.indexOf('git');
-    if (gitIdx === -1) continue;
-    const sub = tokens[gitIdx + 1];
+  for (const { words: tokens } of mutationSegments(cmd)) {
+    const git = gitCommand(tokens);
+    if (!git) continue;
+    const { sub, rest } = git;
     if (sub !== 'commit' && sub !== 'push' && sub !== 'merge') continue;
-    const rest = tokens.slice(gitIdx + 2);
     if (rest.includes('--no-verify')) {
       return `Bypassing git hooks via \`git ${sub} --no-verify\` is prohibited. Fix the underlying check instead.`;
     }
@@ -202,12 +202,15 @@ function* mutationSegments(cmd) {
     } else if (ch === '>') {
       if (/^\d+$/.test(word)) word = '';
       flush();
-      if (cmd[i + 1] === '>') i++;
+      if (cmd[i + 1] === '>' || cmd[i + 1] === '|') i++;
       if (cmd[i + 1] === '&' && /[\d-]/.test(cmd[i + 2])) {
         i += 2;
         while (/\d/.test(cmd[i + 1])) i++;
-      } else redirect = true;
-    } else if (';&|\n'.includes(ch)) {
+      } else {
+        if (cmd[i + 1] === '&') i++;
+        redirect = true;
+      }
+    } else if (';&|()\n'.includes(ch)) {
       flush();
       yield { words, outputs };
       words = [];
@@ -220,110 +223,84 @@ function* mutationSegments(cmd) {
   yield { words, outputs };
 }
 
-function extractMutationTargets(cmd) {
-  const targets = [];
-  for (const { words: tokens, outputs } of mutationSegments(cmd)) {
-    for (const output of outputs) {
-      if (!output.startsWith('/dev/')) targets.push(output);
+function checkMutations(command, root, cwd, paths, freeze) {
+  for (const { words, outputs } of mutationSegments(command)) {
+    for (const output of outputs) if (output !== '/dev/null') paths.check(path.resolve(cwd, output));
+    let i = 0;
+    while (['sudo', 'env', 'command'].includes(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] || '')) i++;
+    const git = gitCommand(words, cwd);
+    const fileOp = ['mv', 'rm', 'restore'].includes(git?.sub);
+    const bin = fileOp ? git.sub : path.basename(words[i] || '');
+    const rest = fileOp ? git.rest : words.slice(i + 1);
+    const dir = fileOp ? git.cwd : cwd;
+    const check = (target, destructive = false) => paths.check(path.resolve(dir, target), destructive);
+    const args = rest.filter(t => !t.startsWith('-'));
+    if (bin === 'cd' && args.length) cwd = path.resolve(cwd, args[0]);
+    if (git?.sub === 'rm' || git?.sub === 'restore') {
+      if (rest.some(t => /^--pathspec-from-file(?:=|$)/.test(t))) {
+        block('Cannot inspect Git pathspecs from a file. Specify the paths directly.');
+      }
+      // A pathspec can select tracked paths outside the current directory.
+      // Ask Git to expand it without running the requested mutation.
+      const specs = args.filter(t => t.startsWith(':') || /[*?\[]/.test(t));
+      if (specs.length) {
+        const matches = execFileSync('git', ['ls-files', '-z', '--', ...specs], {
+          cwd: dir, encoding: 'utf8', stdio: 'pipe', maxBuffer: 32 * 1024 * 1024
+        });
+        for (const file of matches.split('\0')) if (file) check(file, true);
+      }
     }
-    if (!tokens.length) continue;
-    let idx = 0;
-    while (tokens[idx] === 'sudo' || tokens[idx] === 'env' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx] || '')) idx++;
-    const bin = tokens[idx];
-    const args = tokens.slice(idx + 1).filter((t) => !t.startsWith('-') && t !== '--');
-    if (['rm', 'touch', 'mkdir', 'tee'].includes(bin)) targets.push(...args);
-    else if ((bin === 'mv' || bin === 'cp') && args.length >= 2) {
-      targets.push(args[args.length - 1]);
-      if (bin === 'mv') targets.push(args[0]);
-    } else if (bin === 'sed' && tokens.slice(idx + 1).some((t) => t === '-i' || t.startsWith('-i')) && args.length >= 2) {
-      targets.push(...args.slice(1));
+    if (['rm', 'rmdir', 'restore', 'touch', 'mkdir', 'tee', 'truncate', 'unlink'].includes(bin)) {
+      for (const target of args) check(target, ['rm', 'rmdir', 'restore'].includes(bin));
     }
-  }
-  return targets;
-}
-
-function matchesAnyPath(resolvedTarget, root, pathList) {
-  return pathList.some((entry) => {
-    const resolvedEntry = path.resolve(root, entry);
-    return resolvedTarget === resolvedEntry || resolvedTarget.startsWith(`${resolvedEntry}${path.sep}`);
-  });
-}
-
-function checkInlineRuntimeBypass(cmd, cwd, root, config) {
-  const frozenPaths = Array.isArray(config.frozenPaths) ? config.frozenPaths : [];
-  const freeze = readJsonSafe(path.join(root, '.wallstack', 'freeze.json'));
-  const freezeActive = Boolean(freeze && Array.isArray(freeze.allowedPaths) && freeze.allowedPaths.length > 0);
-  if (!freezeActive && frozenPaths.length === 0) return null;
-
-  const isNodeMut = INLINE_NODE_RE.test(cmd) && NODE_WRITE_RE.test(cmd);
-  const isPyMut = INLINE_PY_RE.test(cmd) && PY_WRITE_RE.test(cmd);
-  const isScriptMut = INLINE_SCRIPT_RE.test(cmd) && SCRIPT_WRITE_RE.test(cmd);
-  if (!isNodeMut && !isPyMut && !isScriptMut) return null;
-
-  if (freezeActive) {
-    return `Inline interpreter file mutation bypasses active freeze boundary (allowed: ${freeze.allowedPaths.join(', ')}). Use apply_patch inside allowed paths instead.`;
-  }
-  // Compare whole path references in interpreter source and positional arguments.
-  // A substring match would also reject sibling names like "frozen-copy".
-  for (const { words } of mutationSegments(cmd)) {
-    for (const word of words.slice(1)) {
-      const paths = Array.from(word.matchAll(/(['"\x60])(.*?)\1/gs), match => match[2]);
-      if (!paths.length) paths.push(word);
-      for (const ref of paths) {
+    if (['mv', 'cp', 'ln', 'install'].includes(bin) && args.length >= 2) {
+      if (bin === 'mv') for (const src of args.slice(0, -1)) check(src, true);
+      const dest = args.at(-1);
+      const isDir = fs.statSync(path.resolve(dir, dest), { throwIfNoEntry: false })?.isDirectory();
+      // A new destination or a copy of the source's contents can replace
+      // descendants directly, without adding the source basename.
+      const contents = bin === 'cp' && (args.slice(0, -1).some(src => /\/\.?$/.test(src)) ||
+        rest.some(t => t === '--no-target-directory' || /^-[^-]*T/.test(t)));
+      check(dest, !isDir || contents);
+      if (isDir) {
+        for (const src of args.slice(0, -1)) check(path.join(dest, path.basename(src)), true);
+      }
+    }
+    if (bin === 'sed' && rest.some(t => t.startsWith('-i'))) args.slice(1).forEach(target => check(target));
+    const cmd = [bin, ...rest].join(' ');
+    const runtimeWrite = (INLINE_NODE_RE.test(cmd) && NODE_WRITE_RE.test(cmd)) ||
+      (INLINE_PY_RE.test(cmd) && PY_WRITE_RE.test(cmd)) || (INLINE_SCRIPT_RE.test(cmd) && SCRIPT_WRITE_RE.test(cmd));
+    if (!runtimeWrite) continue;
+    if (freeze) block('Inline interpreter file mutation bypasses active freeze boundary. Use apply_patch.');
+    for (const word of rest) {
+      const refs = Array.from(word.matchAll(/(['"\x60])(.*?)\1/gs), match => match[2]);
+      for (const ref of refs.length ? refs : [word]) {
         if (!ref) continue;
-        if (matchesAnyPath(path.resolve(cwd, ref), root, frozenPaths) ||
-            matchesAnyPath(path.resolve(root, ref), root, frozenPaths)) {
-          return 'Inline interpreter file mutation references permanent frozenPaths boundary "' + ref + '".';
-        }
+        check(ref);
+        if (root !== cwd) paths.check(path.resolve(root, ref));
       }
     }
   }
-  return null;
-}
-
-function checkFreezeAndFrozenPaths(cmd, cwd, root, config) {
-  const targets = extractMutationTargets(cmd);
-  if (targets.length === 0) return null;
-  const frozenPaths = Array.isArray(config.frozenPaths) ? config.frozenPaths : [];
-  if (frozenPaths.length > 0) {
-    for (const target of targets) {
-      if (matchesAnyPath(path.resolve(cwd, target), root, frozenPaths)) {
-        return `Target "${target}" is inside a permanent frozenPaths boundary (${frozenPaths.join(', ')}).`;
-      }
-    }
-  }
-  const freeze = readJsonSafe(path.join(root, '.wallstack', 'freeze.json'));
-  if (!freeze || !Array.isArray(freeze.allowedPaths) || freeze.allowedPaths.length === 0) return null;
-  const wallstackDir = path.resolve(root, '.wallstack');
-  for (const target of targets) {
-    const resolved = path.resolve(cwd, target);
-    if (resolved === '/dev/null' || resolved === wallstackDir || resolved.startsWith(`${wallstackDir}${path.sep}`)) continue;
-    if (!matchesAnyPath(resolved, root, freeze.allowedPaths)) {
-      return `Directory freeze is active (allowed: ${freeze.allowedPaths.join(', ')}). Command attempts to mutate "${target}". Run \`wallstack unfreeze\` to lift.`;
-    }
-  }
-  return null;
 }
 
 const { oversized, payload } = readStdinBounded();
 if (oversized) block('PreToolUse payload exceeded 1 MiB limit (fail closed).');
-const cwd = payload.cwd || process.cwd();
-const command = payload?.tool_input?.command ?? payload?.input?.command ?? payload?.command ?? '';
-if (!command || typeof command !== 'string') process.exit(0);
+const command = payload?.tool_input?.command ?? payload?.input?.command ?? payload?.command;
+if (!command || typeof command !== 'string') block('Missing Bash command.');
 
-const root = projectRoot(cwd);
-const config = readJsonSafe(path.join(root, '.wallstack', 'config.json')) || {};
-const protectedBranches = Array.isArray(config.protectedBranches) ? config.protectedBranches : ['main', 'master'];
-
-for (const candidate of unwrapCommand(command)) {
-  const violation =
-    checkCatastrophicDeletion(candidate) ||
-    checkProtectedForcePush(candidate, cwd, protectedBranches) ||
-    checkNoVerifyBypass(candidate) ||
-    checkDangerousPatterns(candidate) ||
-    checkInlineRuntimeBypass(candidate, cwd, root, config) ||
-    checkFreezeAndFrozenPaths(candidate, cwd, root, config);
-  if (violation) block(violation);
+try {
+  const cwd = path.resolve(payload.cwd || process.cwd());
+  const root = projectRoot(cwd);
+  const { config } = reviewSettings(root);
+  const freeze = readFreeze(root);
+  const paths = editPaths(root, config, freeze);
+  for (const candidate of unwrapCommand(command)) {
+    const violation = checkCatastrophicDeletion(candidate) ||
+      checkProtectedForcePush(candidate, cwd, config.protectedBranches ?? ['main', 'master']) ||
+      checkNoVerifyBypass(candidate) || checkDangerousPatterns(candidate);
+    if (violation) block(violation);
+    checkMutations(candidate, root, cwd, paths, freeze);
+  }
+} catch (err) {
+  block(err.message);
 }
-
-process.exit(0);

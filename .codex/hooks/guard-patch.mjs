@@ -2,12 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { projectRoot } from './project-root.mjs';
-import { BASELINE, WALLS, readPolicy } from './wall-policy.mjs';
+import { reviewContext } from './wall-policy.mjs';
+import { readFreeze } from './project-config.mjs';
+import { editPaths } from './edit-paths.mjs';
 import { scanFile, SKIP_DIRS } from './wall-rules.mjs';
+import { isTestPath, shortcutLines } from './test-guards.mjs';
 
 const started = performance.now();
-const TEST_FILE_PATTERN = /(^|\/)(__tests__\/|tests?\/|spec\/|.*(\.test|\.spec|_test)\.[a-z0-9]+$|test_[^/]+\.py$)/i;
-const SKIP_PATTERN = /\b(it|test|describe)\.(skip|only)\s*\(|\b(xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip\b|\bt\.Skip\s*\(/;
 
 function readPayload() {
   const chunk = Buffer.alloc(65536);
@@ -46,11 +47,7 @@ function logDecision(decision, finding, proposal) {
   }
 }
 
-function readJson(file) {
-  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
-}
-
-function checkTarget(root, raw, config, freeze) {
+function checkTarget(root, raw, paths) {
   const abs = path.resolve(root, raw);
   const rel = path.relative(root, abs).split(path.sep).join('/');
   const within = (dir, target = abs) => target === dir || target.startsWith(dir + path.sep);
@@ -62,22 +59,7 @@ function checkTarget(root, raw, config, freeze) {
       throw new Error(`Cannot project a patch through a symbolic link: ${rel}`);
     }
   }
-  if ([WALLS, BASELINE].includes(rel.toLowerCase())) {
-    throw new Error('Wall policy and reviewed baseline changes require separate review.');
-  }
-  const frozen = config.frozenPaths?.some(dir => {
-    const resolved = path.resolve(root, dir);
-    return within(resolved) || (fs.existsSync(resolved) &&
-      within(fs.realpathSync(resolved), path.join(fs.realpathSync(root), rel)));
-  });
-  if (frozen) {
-    throw new Error(`apply_patch targets permanent frozen path "${rel}".`);
-  }
-  if (freeze?.allowedPaths?.length && !rel.startsWith('.wallstack/') &&
-      !freeze.allowedPaths.some(dir => within(path.resolve(root, dir)))) {
-    throw new Error(`Directory freeze is active. Run wallstack unfreeze before editing "${rel}".`);
-  }
-  return rel;
+  return paths.check(abs);
 }
 
 function findContext(lines, expected, start, eof = false) {
@@ -135,7 +117,14 @@ function projectPatch(root, cwd, command, config, freeze) {
   }
 
   const projected = new Map();
-  const target = raw => checkTarget(root, path.resolve(cwd, raw.trim()), config, freeze);
+  const paths = editPaths(root, config, freeze);
+  const names = new Map();
+  const target = raw => {
+    const file = checkTarget(root, path.resolve(cwd, raw.trim()), paths);
+    const key = paths.key(file);
+    if (!names.has(key)) names.set(key, file);
+    return names.get(key);
+  };
   let index = 0;
   while (index < lines.length) {
     const header = lines[index++].match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
@@ -147,9 +136,23 @@ function projectPatch(root, cwd, command, config, freeze) {
     const begin = index;
     while (index < lines.length && (!lines[index].startsWith('***') || lines[index] === '*** End of File')) index++;
     const body = lines.slice(begin, index);
+    const strict = config.strictAntiSkip === true && isTestPath(dest);
+    const native = /\.(?:java|kt|swift)$/.test(dest);
+    const reject = () => {
+      throw new Error(`apply_patch introduces skipped/focused test shortcut in ${dest}`);
+    };
     const checkAdded = line => {
-      if (config.strictAntiSkip === true && TEST_FILE_PATTERN.test(dest) && SKIP_PATTERN.test(line)) {
-        throw new Error(`apply_patch introduces skipped/focused test shortcut in ${dest}`);
+      if (strict && !native && shortcutLines(dest, line).length) reject();
+    };
+    const checkNative = (result, before = '') => {
+      if (!strict || !native) return;
+      const lines = result.split('\n');
+      const prior = before.split('\n');
+      const existing = shortcutLines(dest, before).map(i => prior[i]);
+      for (const i of shortcutLines(dest, result)) {
+        const index = existing.indexOf(lines[i]);
+        if (index < 0) reject();
+        existing.splice(index, 1);
       }
     };
 
@@ -159,6 +162,7 @@ function projectPatch(root, cwd, command, config, freeze) {
         checkAdded(line.slice(1));
         return line.slice(1) + '\n';
       }).join('');
+      checkNative(content);
       projected.set(file, content);
       continue;
     }
@@ -170,7 +174,10 @@ function projectPatch(root, cwd, command, config, freeze) {
     } else {
       if (!move && !body.length) throw new Error('Missing update hunk');
       if (move) projected.set(file, null);
-      projected.set(dest, body.length ? projectUpdate(source, body, checkAdded) : source);
+      const result = body.length ? projectUpdate(source, body, checkAdded) : source;
+      if (move) result.split('\n').forEach(checkAdded);
+      checkNative(result, move ? '' : source);
+      projected.set(dest, result);
     }
   }
   return projected;
@@ -179,14 +186,13 @@ function projectPatch(root, cwd, command, config, freeze) {
 function checkPatch(payload, command) {
   const cwd = path.resolve(payload.cwd || process.cwd());
   const root = projectRoot(cwd);
-  const config = readJson(path.join(root, '.wallstack/config.json')) || {};
-  const freeze = readJson(path.join(root, '.wallstack/freeze.json'));
+  const { config, policy } = reviewContext(root);
+  const freeze = readFreeze(root);
   const files = projectPatch(root, cwd, command, config, freeze);
-  const policy = readPolicy(root);
   if (!policy) return;
   for (const [file, content] of files) {
     if (content === null || file.split('/').slice(0, -1).some(part => SKIP_DIRS.has(part))) continue;
-    const hit = scanFile(file, content, policy.rules).find(finding => !policy.isExisting(finding));
+    const hit = scanFile(file, content, policy.rules, policy.ignoreCase).find(finding => !policy.isExisting(finding));
     if (hit) {
       const reason = `Wall [${hit.ruleId}] blocked edit in ${file}:${hit.line}: ${hit.message.replace(/\.$/, '')}. Fix: ${hit.remediation}`;
       throw Object.assign(new Error(reason), { finding: hit });

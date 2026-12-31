@@ -47,11 +47,16 @@ if (/\$(handoff|resume)\b/i.test(prompt) || /\bresume\b.*\bhandoff\b/i.test(prom
   }
 }
 
-if (/\$(wallstack|delta|arena|review|security)\b/i.test(prompt)) {
+const platform = prompt.match(/\$wallstack\s+(android|ios|web)\b/i)?.[1].toLowerCase();
+if (platform) {
+  notes.push(`[wallstack] Use platforms/${platform}.md relative to the WallStack skill. Preview with wallstack platform --platform ${platform}.`);
+} else if (/\$(wallstack|delta|arena|review|security)\b/i.test(prompt)) {
   notes.push('[wallstack] Codex V2 reminder: spawn isolated subagents with fork_turns="none"; workers never spawn child reviewers.');
 }
 
 if (notes.length > 0) {
-  process.stdout.write(`${notes.slice(0, 3).join('\n')}\n`);
+  process.stdout.write(JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: notes.slice(0, 3).join('\n') }
+  }) + '\n');
 }
 process.exit(0);

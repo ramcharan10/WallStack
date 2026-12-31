@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-import { execFileSync, execSync } from 'node:child_process';
+import { changedFiles } from './evidence.mjs';
+import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readWallstackConfig } from './project-config.mjs';
+import { reviewSettings } from './wall-policy.mjs';
 import { projectRoot } from './project-root.mjs';
+import { shortcutLines } from './test-guards.mjs';
 
 function readStdinJson() {
   try {
@@ -15,8 +17,6 @@ function readStdinJson() {
   }
 }
 
-const TEST_FILE_PATTERN = /(^|\/)(__tests__\/|tests?\/|spec\/|.*(\.test|\.spec|_test)\.[a-z0-9]+$|test_[^/]+\.py$)/i;
-const SKIP_PATTERN = /\b(it|test|describe)\.skip\s*\(|\b(it|test|describe)\.only\s*\(|\b(xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip\b|\bt\.Skip\s*\(/;
 const SECRET_PATTERNS = [
   { regex: /\bsk-(?:proj-|live-)?[A-Za-z0-9_-]{24,}\b/, label: 'API secret key (sk-...)' },
   { regex: /\bghp_[A-Za-z0-9]{30,}\b/, label: 'GitHub personal access token (ghp_...)' },
@@ -24,78 +24,72 @@ const SECRET_PATTERNS = [
   { regex: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, label: 'Private key block' }
 ];
 
-function scanLines(cwd, targetFile) {
-  const skipHits = [];
-  const secretHits = [];
-
-  if (targetFile) {
-    const resolved = path.resolve(cwd, targetFile);
-    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
-      const lines = fs.readFileSync(resolved, 'utf8').split('\n');
-      lines.forEach((line, idx) => {
-        if (TEST_FILE_PATTERN.test(targetFile) && SKIP_PATTERN.test(line)) {
-          skipHits.push(`${targetFile}:${idx + 1}: ${line.trim()}`);
-        }
-        for (const { regex, label } of SECRET_PATTERNS) {
-          if (regex.test(line)) {
-            secretHits.push(`${targetFile}:${idx + 1}: ${label}`);
-          }
-        }
-      });
-      if (skipHits.length > 0 || secretHits.length > 0) {
-        return { skipHits, secretHits };
+function editedFiles(payload, root, cwd) {
+  const input = payload.tool_input ?? payload.input ?? {};
+  const command = typeof input === 'string' ? input : input.command ?? input.patch;
+  const files = new Set();
+  if (input.file_path || input.path) files.add(path.resolve(cwd, input.file_path || input.path));
+  if (typeof command === 'string' && command.trimStart().startsWith('*** Begin Patch')) {
+    // Read the final destinations on disk, including files still unknown to Git.
+    for (const line of command.split(/\r?\n/)) {
+      const match = line.match(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/);
+      if (match) files.add(path.resolve(cwd, match[1].trim()));
+    }
+  } else if (!files.size && (command || payload.tool_name === 'Bash')) {
+    if (fs.existsSync(path.join(root, '.git')) || process.argv.some(arg => arg.startsWith('--project-dir') || arg === '--wallstack-project')) {
+      for (const { file } of changedFiles(root)) {
+        if (file !== '..' && !file.startsWith('../')) files.add(path.resolve(root, file));
       }
     }
   }
+  return files;
+}
 
-  try {
-    const diff = execFileSync('git', ['diff', '--unified=0'], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    });
-    let currentFile = '';
-    for (const line of diff.split('\n')) {
-      if (line.startsWith('+++ b/')) {
-        currentFile = line.slice(6).trim();
-        continue;
-      }
-      if (!currentFile || !line.startsWith('+') || line.startsWith('+++')) continue;
-      const added = line.slice(1);
-      if (TEST_FILE_PATTERN.test(currentFile) && SKIP_PATTERN.test(added)) {
-        skipHits.push(`${currentFile}: ${added.trim()}`);
-      }
+function scanLines(files, root) {
+  const skipHits = [], secretHits = [];
+  const realRoot = fs.realpathSync(root);
+  for (const file of files) {
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+    const name = path.relative(realRoot, fs.realpathSync(file)).split(path.sep).join('/');
+    if (name === '..' || name.startsWith('../') || path.isAbsolute(name)) throw new Error('Outside project');
+    const bytes = fs.readFileSync(file);
+    if (bytes.includes(0)) continue;
+    const source = bytes.toString('utf8');
+    for (const index of shortcutLines(name, source)) skipHits.push(name + ':' + (index + 1));
+    const lines = source.split('\n');
+    for (const [index, line] of lines.entries()) {
+      const location = name + ':' + (index + 1);
       for (const { regex, label } of SECRET_PATTERNS) {
-        if (regex.test(added)) {
-          secretHits.push(`${currentFile}: ${label}`);
-        }
+        if (regex.test(line)) secretHits.push(location + ': ' + label);
       }
     }
-  } catch {
-    // Non-git workspace or diff unavailable.
   }
-
   return { skipHits, secretHits };
 }
 
+function warn(message) {
+  process.stderr.write(message);
+  warnings.push(message);
+}
+
+const warnings = [];
 const payload = readStdinJson();
 const cwd = payload.cwd || process.cwd();
 const root = projectRoot(cwd);
 let config;
 try {
-  config = readWallstackConfig(root);
+  config = reviewSettings(root).config;
 } catch (err) {
   process.stderr.write(`[wallstack post-edit-sensor] ${err.message}\n`);
   process.exit(2);
 }
-const targetFile =
-  payload?.tool_input?.file_path ??
-  payload?.tool_input?.path ??
-  payload?.input?.file_path ??
-  payload?.input?.path ??
-  '';
-
-const { skipHits, secretHits } = scanLines(cwd, targetFile);
+let skipHits, secretHits;
+try {
+  ({ skipHits, secretHits } = scanLines(editedFiles(payload, root, cwd), root));
+} catch {
+  process.stderr.write('[wallstack post-edit-sensor] Cannot inspect edited files. Check paths and Git status.\n');
+  process.exit(2);
+}
 
 if (secretHits.length > 0) {
   process.stderr.write(
@@ -111,7 +105,7 @@ if (skipHits.length > 0) {
     `[wallstack post-edit-sensor] Detected skipped/focused test shortcut(s):\n` +
     skipHits.map((h) => `  - ${h}`).join('\n') +
     '\nFix the test or implementation instead of skipping assertions.\n';
-  process.stderr.write(message);
+  warn(message);
   if (config.strictAntiSkip === true) {
     process.exit(2);
   }
@@ -129,18 +123,19 @@ if (local && typeof config.postEditCommand === 'string' && config.postEditComman
     execSync(config.postEditCommand, {
       cwd: root,
       stdio: 'pipe',
-      timeout: 20_000,
+      timeout: 12_000,
       encoding: 'utf8'
     });
   } catch (err) {
-    const output = `${err.stdout || ''}${err.stderr || ''}`.trim();
-    process.stderr.write(
-      `[wallstack post-edit-sensor] postEditCommand failed (${config.postEditCommand}):\n${output.slice(0, 1200)}\n`
-    );
+    warn('[wallstack post-edit-sensor] postEditCommand failed (' + (err.code ?? err.status ?? 'unknown') + '). Run the configured check for details.\n');
     if (config.strictPostEdit === true) {
       process.exit(2);
     }
   }
 }
 
-process.exit(0);
+if (warnings.length) {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: {
+    hookEventName: 'PostToolUse', additionalContext: warnings.join('').slice(0, 1500)
+  } }) + '\n');
+}

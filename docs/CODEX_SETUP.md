@@ -25,7 +25,7 @@ wallstack init
 ```
 
 `wallstack init`:
-- Detects a test command from a package script, Python project, Go module, Rust crate or Swift package with tests. Review `.wallstack/config.json` before running the command.
+- Detects Android, Swift and Xcode projects, web packages and other runners including Python, Go and Rust. Preview the proposed command with `wallstack platform`. Review `.wallstack/config.json` before running it.
 - Proposes starter rules from source files and import patterns in `.wallstack/walls.json`. Inspect them with `wallstack walls`.
 - Writes `.wallstack/.gitignore` so local verification records, freeze state, browser sessions, and benchmark logs stay out of Git (preserving any custom ignore rules even under `--force`).
 - Merges handlers into `.codex/hooks.json`, enables `hooks` and `plugin_hooks` in `.codex/config.toml`, installs skills and agents, and runs `wallstack doctor`. The `--no-codex` option skips the TOML edit only.
@@ -54,9 +54,22 @@ plugin_hooks = true
 
 Review `/hooks` and type `$` to select WallStack. Avoid running both plugin hooks and project WallStack hooks in the same repo. The plugin supplies skills and hooks. Use `npx wallstack` for terminal commands. Project-local agent definitions are installed by the CLI modes above.
 
+## Android
+
+Run `wallstack platform --demo --platform android` for a before-and-after example. Run `wallstack platform` at the Gradle root to inspect your own project. Use `$wallstack android` in Codex.
+
+Setup recognizes Android Gradle plugins or a main manifest. It proposes `./gradlew test` (Windows `gradlew.bat test`) when the wrapper and local test sources are present. Missing wrappers and instrumentation-only projects need a command you choose. Check the actual test count in Gradle's report. A successful task can still report `NO-SOURCE`.
+
+```sh
+wallstack init
+wallstack check
+```
+
+For a specific module and variant, use its actual task, for example `wallstack init --verify-cmd "./gradlew :app:testDebugUnitTest :app:lintDebug"`. To run instrumented tests, connect a device or start an emulator and run `./gradlew connectedAndroidTest`. See [Android's testing commands](https://developer.android.com/studio/test/command-line).
+
 ## Web apps
 
-For JavaScript and TypeScript apps, check the detected test script and package manager. Use a noninteractive script that exits after one run. For example, if your app defines a `test:ci` script, set it during setup.
+Try `$wallstack web` in Codex. Check the detected package manager and script. WallStack considers `test:ci`, `test`, `test:unit` and `test:run` in order. It recognizes common watch flags and adds one-shot arguments to simple Vitest and React Scripts commands. Review wrapper scripts and use a noninteractive command that exits after one run.
 
 ```sh
 npx wallstack init --copy-hooks --verify-cmd "npm run test:ci"
@@ -66,20 +79,21 @@ After editing, run `npx wallstack check`. Use the browser to verify the affected
 
 ## iOS apps and Swift packages
 
-For a Swift package with tests, review the detected `swift test` command. For an Xcode app, use the shared scheme and simulator from your working test command. On a Mac with Xcode, `xcodebuild -list` lists schemes and `xcrun simctl list devices available` lists simulators. Adapt both names in this example.
+Try `$wallstack ios` in Codex. Host-compatible Swift packages with tests use `swift test`. For an Xcode app, setup looks for a unique shared scheme with tests or a test plan. On macOS it can select an available iOS simulator by name. Review the result against `xcodebuild -list` and `xcrun simctl list devices available`. Choose the actual scheme and simulator when detection is ambiguous.
 
 ```sh
-npx wallstack init --copy-hooks --verify-cmd 'xcodebuild test -scheme MyApp -destination "platform=iOS Simulator,name=iPhone 16"'
+npx wallstack platform --scheme MyApp --simulator "iPhone 16"
+npx wallstack init --copy-hooks --scheme MyApp --simulator "iPhone 16"
 npx wallstack check
 ```
 
-Add `-workspace MyApp.xcworkspace` or `-project MyApp.xcodeproj` if needed. Use `--plugin` in place of `--copy-hooks` for an existing plugin install. Xcode-only projects need an explicit test command to enable the strict gate. Setup saves the command without running it. Keep secrets out of the command and ignore local build products in Git so the source snapshot stays stable.
+Setup prefers a workspace that references the project. For private schemes, unusual names or a specific destination, use `--verify-cmd` with your trusted `xcodebuild test` command. Use `--plugin` for an existing plugin install. Setup saves the command without running it. Ignore build products in Git so the snapshot stays stable.
 
-Swift checks use file length and line patterns, including a suggested UI import restriction for clean domain or core folders. They cannot resolve a Swift module graph. Run XCTest or Swift Testing and verify the affected flow in Simulator or on a device.
+Swift scans read module names from import declarations. Run XCTest or Swift Testing and verify the affected flow in Simulator or on a device. See the [platform guide](guide/09-platforms.md) for mixed projects and custom boundaries.
 
 ## Other test runners
 
-Pass a trusted, single-line shell command with `init --verify-cmd`. Repeating this option updates `verifyCommand` and turns on `strictEvidenceGate` while preserving other policy settings. Leave out `--force`. You can also edit those two fields directly.
+Pass a trusted, single-line shell command with `init --verify-cmd`. Repeating this option updates `verifyCommand` and turns on `strictEvidenceGate` while preserving other policy settings. Leave out `--force`. For tracked configurations, review and land the change on the trusted branch before relying on it. Use `wallstack verify --cmd "<command>"` to try a command locally.
 
 ## Working in a monorepo package directory
 
@@ -102,8 +116,8 @@ Open Codex in your project, review project trust, and inspect `/hooks`. Approve 
 | UserPromptSubmit | `prompt-router` | Short routing hints (never injected into subagents) |
 | PreToolUse on Bash | `guard-bash` | Destructive command safety, `--no-verify` blocks, and freeze boundaries |
 | PreToolUse on apply_patch | `guard-patch` | Pre-write projection against wall rules, anti-skip, and frozen paths |
-| PostToolUse | `post-edit-sensor` | Secret leak hard-block, anti-skip check, and optional local `postEditCommand` |
-| Stop | `stop-evidence-gate` | Code-aware Git-snapshot verification gate (skips pure Markdown/doc edits) |
+| PostToolUse | `post-edit-sensor` | Reports suspected secrets and skipped tests after edits and runs an optional local `postEditCommand` |
+| Stop | `stop-evidence-gate` | Wall scan and Git-snapshot verification for changes since the review base, including local commits (skips pure Markdown/doc edits) |
 
 ## Configuration
 
@@ -113,7 +127,20 @@ Review `.wallstack/config.json` ([starter template](../templates/wallstack-confi
 - `ignoreDocOnlyChanges` — `true` by default so pure Markdown/README edits do not trigger test gates.
 - `strictAntiSkip` — `true` by default to block newly added `.skip`/`.only`/`xit` lines in test files.
 - `frozenPaths` — permanent off-limits paths blocked on Bash and `apply_patch`.
+- `trustedBase` — reviewed branch such as `origin/main`. Patch, Stop, walls, check, verify and garden use its merge-base. An unresolvable value blocks. The default uses the upstream, then `origin/HEAD`, `origin/main`, `origin/master` and finally `HEAD`. `--review-base` explicitly requests the default. `--base <ref>` selects that exact revision. A full scan covers the project. Stop and `--diff` cover changed paths.
 - `postEditCommand` — optional fast shell check executed **only** in explicitly trusted project installations (skipped by global and plugin hooks).
+
+### Reviewing policy changes
+
+The guards reserve configuration, freeze state, wall rules, baselines, verification records and copied hooks for separate review. Manage them from a trusted terminal. During a freeze, working notes in `.wallstack/changes/` and `.wallstack/handoff.md` remain writable unless permanently frozen.
+
+WallStack reads tracked settings from the automatically selected merge-base first, then from `HEAD` during adoption. A configured `trustedBase` can direct it to a separate reviewed branch. If neither revision has settings, inspect the local configuration before enabling hooks. The project test runner and scripts it loads must also be trusted.
+
+### Checking outgoing commits
+
+Run `wallstack init --pre-push` to install or upgrade the Git hook. Custom hooks are preserved. If you manage a shared `core.hooksPath`, integrate `wallstack pre-push . "$1"` yourself and forward Git's original stdin to each check.
+
+The hook checks each incoming ref update from Git, ignoring deletions. It uses the previous remote tip or the source branch's upstream for a new destination, then the remote defaults. A clean checkout matching the outgoing commit can run in place. Other commits run in temporary detached worktrees. Ignored dependencies and build products are absent there. If a test requires those local files, check out the outgoing commit with a clean working tree and prepare its dependencies before pushing.
 
 ## Local releases
 
