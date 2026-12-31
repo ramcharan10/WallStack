@@ -33,7 +33,7 @@ function initTempGitRepo(prefix) {
 test('CLI --version, --help, status, and validate commands succeed', () => {
   const ver = runCli(['--version']);
   assert.equal(ver.status, 0);
-  assert.equal(ver.stdout.trim(), '3.0.0');
+  assert.equal(ver.stdout.trim(), readJsonSafe(path.join(PACKAGE_ROOT, 'package.json')).version);
 
   const walls = runCli(['walls']);
   assert.equal(walls.status, 0, walls.stdout + walls.stderr);

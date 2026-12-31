@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
+import { listenFixture } from './fixture-server.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -19,12 +19,18 @@ function patch(id, layer) {
 }
 
 // Only the model is scripted. Codex parses the responses, runs hooks and writes files.
-async function localProvider(t, requests) {
+async function localProvider(t, requests, lifecycle) {
   const outputs = [
     patch('forbidden', 'db'), patch('allowed', 'service'),
     { type: 'message', id: 'msg_done', role: 'assistant', status: 'completed',
       content: [{ type: 'output_text', text: 'done' }] }
   ];
+  if (lifecycle) {
+    const sample = 'AKIA' + '0'.repeat(16);
+    outputs[1].input = outputs[1].input.replace('*** End Patch',
+      '*** Add File: src/ui/config.js\n+export const key = "' + sample + '";\n*** End Patch');
+    outputs.push({ ...outputs[2], id: 'msg_after_stop' });
+  }
   const server = http.createServer(async (req, res) => {
     if (req.url !== '/v1/responses' || !outputs.length) return res.writeHead(400).end();
     const chunks = [];
@@ -42,9 +48,7 @@ async function localProvider(t, requests) {
     res.end();
   });
   t.after(() => server.close());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  return `http://127.0.0.1:${server.address().port}/v1`;
+  return (await listenFixture(server)) + '/v1';
 }
 
 for (const [install, dir] of [['project', '.'], ['copy', '.'], ['plugin', '.'], ['project', 'packages/app']]) {
@@ -75,7 +79,8 @@ for (const [install, dir] of [['project', '.'], ['copy', '.'], ['plugin', '.'], 
     const model = catalog.models.find((entry) => entry.apply_patch_tool_type === 'freeform');
     assert.ok(model, 'Codex needs a bundled model with freeform apply_patch');
     const requests = [];
-    const url = await localProvider(t, requests);
+    const lifecycle = install === 'copy';
+    const url = await localProvider(t, requests, lifecycle);
     fs.writeFileSync(path.join(home, 'config.toml'), `
 model = ${JSON.stringify(model.slug)}
 model_provider = "fixture"
@@ -97,7 +102,8 @@ plugin_hooks = true
     if (install === 'project') {
       runInit({ cwd });
     } else if (install === 'copy') {
-      runInit({ cwd, copyHooks: true });
+      runInit({ cwd, copyHooks: true, verifyCommand: 'node --version' });
+      fs.writeFileSync(path.join(cwd, '.wallstack/freeze.json'), JSON.stringify({ allowedPaths: ['src'] }));
     } else {
       execFileSync('codex', ['plugin', 'marketplace', 'add', PACKAGE_ROOT], { cwd, env });
       execFileSync('codex', ['plugin', 'add', 'wallstack@wallstack-marketplace'], { cwd, env });
@@ -131,7 +137,14 @@ plugin_hooks = true
     assert.equal(decisions[0].ruleId, 'no-ui-importing-db');
     assert.match(decisions[0].remediation, /Route data access through a service/);
     assert.ok(JSON.stringify(requests[0]).includes('[wallstack] active_deltas: codex-fixture'));
-    assert.equal(requests.length, 3);
+    if (lifecycle) {
+      assert.match(JSON.stringify(requests[0]), /Freeze boundary active/);
+      assert.match(JSON.stringify(requests[2]), /POTENTIAL SECRET LEAK/);
+      assert.equal(requests.length, 4);
+      assert.match(JSON.stringify(requests[3]), /lack a fresh verification record/);
+    } else {
+      assert.equal(requests.length, 3);
+    }
     const denial = requests[1].find((item) => item.call_id === 'forbidden' && item.output);
     assert.match(denial?.output, /no-ui-importing-db/);
     assert.match(denial.output, /Route data access through a service/);

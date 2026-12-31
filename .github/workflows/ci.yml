@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -14,18 +17,23 @@ jobs:
       matrix:
         node-version: [20, 22]
         codex-version: ['0.170.0', latest]
+        include:
+          - node-version: 24
+            codex-version: latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
+          package-manager-cache: false
 
-      - name: Check working tree and reviewed pull request policy
+      - name: Check the pull request against the base branch policy
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -39,22 +47,19 @@ jobs:
               echo "Base predates the WallStack policy. Review this initial policy manually."
             fi
           fi
-          npm run walls
 
       - name: Install Codex CLI ${{ matrix.codex-version }}
         run: npm install -g @openai/codex@${{ matrix.codex-version }} && codex --version
 
-      - name: Run automated tests including real project and plugin hooks (no API key)
-        run: npm test
+      - name: Check policy, run tests and install the packed CLI and plugin
+        run: npm run ci:local
 
-      - name: Run WallStack schema & anti-bloat validator
-        run: npm run validate
-
-      - name: Run WallStack harness self-audit
-        run: npm run audit
-
-      - name: Run WallStack doctor
-        run: npm run doctor
-
-      - name: Run offline boundary demo and verify npm tarball contents
-        run: npm run demo && npm pack --dry-run
+  required:
+    name: Required CI
+    if: always()
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every matrix job to pass
+        run: test "${{ needs.verify.result }}" = success

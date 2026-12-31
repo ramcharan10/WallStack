@@ -26,7 +26,8 @@ test('verify rejects wrong configuration types before running even an explicit c
     null, true, 'test', [], { verifyCommand: null }, { verifyCommand: '  ' },
     { verifyCommand: 'test\0' }, { strictEvidenceGate: 'true' }, { strictAntiSkip: 0 },
     { frozenPaths: [null] }, { protectedBranches: 'main' }, { agentsMdMaxLines: -1 },
-    { strictPostEdit: 'true' }, { postEditCommand: false }, { crossModelReviewCommand: [] }, { version: 1 }
+    { strictPostEdit: 'true' }, { postEditCommand: false }, { crossModelReviewCommand: [] }, { version: 1 },
+    { trustedBase: '' }, { trustedBase: '--output=x' }, { trustedBase: 7 }
   ]) {
     writeJson(file, config);
     assert.throws(() => runVerify({ cwd, cmd }), /\.wallstack\/config\.json/, JSON.stringify(config));

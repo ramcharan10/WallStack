@@ -16,10 +16,20 @@ Usage:
   wallstack <command> [options]
 
 Core Commands:
+  platform  Preview detected projects, proposed architecture rules and test commands without writing files
+            Usage: wallstack platform [dir] [--platform android|ios|web] [--scheme name] [--simulator name] [--json]
+                   wallstack platform --demo [--platform android|ios|web] [--json]
   init      One-step setup: auto-detect test command, infer walls, wire Codex hooks, run doctor
-            Options: [--plugin | --copy-hooks] [--no-codex] [--no-walls] [--scope project|global] [--force]
+            Usage: wallstack init [dir] [--plugin | --copy-hooks] [--verify-cmd "<test command>"]
+                   [--platform android|ios|web] [--scheme name] [--simulator name]
+                   [--pre-push] [--no-codex] [--no-walls] [--scope project|global] [--with-workflow] [--force]
+            npx wallstack init copies local hooks. --plugin sets up project policy only.
+            --verify-cmd saves a trusted shell command and enables the verification gate.
+            --platform focuses the test command. Project-wide architecture checks stay active.
+            --pre-push installs a Git hook that checks each outgoing commit.
+            --force replaces existing skills, agents, copied hooks and starter policy.
   check     Run architecture walls + verification tests in one pass (with optional --garden)
-            Usage: wallstack check [dir] [--base ref] [--diff] [--walls-only] [--garden] [--json]
+            Usage: wallstack check [dir] [--base ref | --review-base] [--diff] [--walls-only] [--garden] [--json]
   freeze    Lock or lift allowed edit boundaries for Codex Bash + apply_patch
             Usage: wallstack freeze <path...> | wallstack freeze --status | wallstack freeze --off
   status    Live repo dashboard (git, walls, verification freshness, freeze, active deltas)
@@ -43,6 +53,9 @@ Advanced Commands:
                       wallstack walls init [--force] | baseline | prune
   verify       Run verifyCommand + walls + optional file-inventory check, stamp .wallstack/.last-verified
                Usage: wallstack verify [dir] [--cmd "<command>"] [--tasks <tasks.json>] [--task-id <id>]
+                      [--base ref | --review-base] [--diff] [--json]
+  pre-push     Check outgoing Git commits from Git's pre-push stdin
+               Usage: wallstack pre-push [dir] [remote]
   unfreeze     Alias for \`wallstack freeze --off\`
   delta        Manage brownfield change contracts (.wallstack/changes/<slug>/)
                Usage: wallstack delta init <slug> | list | archive <slug> [--force]

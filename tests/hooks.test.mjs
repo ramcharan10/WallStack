@@ -239,8 +239,10 @@ test('prompt-router isolates child subagents, honors opt-out phrases, and emits 
       prompt: 'Use $review on this branch'
     });
     assert.equal(active.status, 0);
-    assert.match(active.stdout, /Freeze boundary active/);
-    assert.match(active.stdout, /fork_turns="none"/);
+    const context = JSON.parse(active.stdout).hookSpecificOutput;
+    assert.equal(context.hookEventName, 'UserPromptSubmit');
+    assert.match(context.additionalContext, /Freeze boundary active/);
+    assert.match(context.additionalContext, /fork_turns="none"/);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

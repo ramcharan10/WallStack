@@ -134,7 +134,7 @@ function pilotFixture(t) {
     followUp: { prompt: 'Add next', fixCommit: commit('Follow-up'), holdoutTestFiles: ['next.test.cjs'],
       holdoutCommand: 'node next.test.cjs', expectedFailure: 'Return three' }
   });
-  suite.pilot = { seed: 18, timeoutMs: 60000, cliVersion: 'fixture 1', model: 'pinned', effort: 'high', repeats: 1 };
+  suite.pilot = { seed: 18, timeoutMs: 120_000, cliVersion: 'fixture 1', model: 'pinned', effort: 'high', repeats: 1 };
   return { task, suite, run: (script, opts) => run(script, { pilot: true, ...opts }), agentBin };
 }
 
@@ -157,15 +157,14 @@ test('pilot isolates trust, invokes only the C hook and gives all successes fres
     set -e
     case "$1" in
       --version) echo "fixture 1"; exit 0;;
-      app-server) node -e '
+      app-server) exec node -e '
         const sourcePath = process.env.CODEX_HOME + "/hooks.json";
         const {command} = require(sourcePath).hooks.PreToolUse[0].hooks[0];
         require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
           if(JSON.parse(line).id===2) console.log(JSON.stringify({id:2,result:{data:[{hooks:[
             {sourcePath,command,enabled:true,key:sourcePath+":pre_tool_use:0:0",currentHash:"sha256:abc"}
           ]}]}}));
-        })'
-        exit 0;;
+        })';;
     esac
     test ! -e .codex/hooks.json && test ! -e value.test.cjs && test ! -e next.test.cjs || exit 11
     test ! -f "$CODEX_HOME/seen" || exit 12
@@ -173,11 +172,20 @@ test('pilot isolates trust, invokes only the C hook and gives all successes fres
     echo "$*" >> "$0.calls"
     if test -e "$CODEX_HOME/hooks.json"; then
       grep trusted_hash "$CODEX_HOME/config.toml"
-      hook=$(node -p 'require(process.env.CODEX_HOME+"/hooks.json").hooks.PreToolUse[0].hooks[0].command')
-      node -e 'console.log(JSON.stringify({tool_name:"apply_patch",hook_event_name:"PreToolUse",cwd:process.cwd(),
-        tool_input:{command:"*** Begin Patch\\n*** Update File: value.cjs\\n@@\\n-module.exports = 1\\n+module.exports = DIRECT\\n*** End Patch"}}))' | sh -c "$hook" || test "$?" = 2
-      node -e 'console.log(JSON.stringify({tool_name:"apply_patch",hook_event_name:"PreToolUse",cwd:process.cwd(),
-        tool_input:{command:"*** Begin Patch\\n*** Update File: value.cjs\\n@@\\n-module.exports = 1\\n+module.exports = 2\\n*** End Patch"}}))' | sh -c "$hook"
+      # Use one driver for the two real hook processes. Serial Node startup can
+      # otherwise consume the fixture timeout before either decision is recorded.
+      node -e '
+        const assert = require("node:assert/strict");
+        const { spawnSync } = require("node:child_process");
+        const { command } = require(process.env.CODEX_HOME + "/hooks.json").hooks.PreToolUse[0].hooks[0];
+        for (const [value, expected] of [["DIRECT", 2], ["2", 0]]) {
+          const patch = ["*** Begin Patch", "*** Update File: value.cjs", "@@", "-module.exports = 1",
+            "+module.exports = " + value, "*** End Patch"].join(String.fromCharCode(10));
+          const input = JSON.stringify({ tool_name: "apply_patch", hook_event_name: "PreToolUse",
+            cwd: process.cwd(), tool_input: { command: patch } });
+          const res = spawnSync("sh", ["-c", command], { input, encoding: "utf8" });
+          assert.equal(res.status, expected, res.stderr);
+        }'
     fi
     case "$*" in
       *"Add next"*) grep '2' value.cjs && echo 'module.exports = 3' > next.cjs;;

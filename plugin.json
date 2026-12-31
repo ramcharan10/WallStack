@@ -1,6 +1,6 @@
 {
   "name": "wallstack",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Deterministic pre-write architecture walls, code-aware Git-snapshot verification, and adaptive workflows for OpenAI Codex. Zero runtime dependencies.",
   "author": {
     "name": "ramcharan10",

@@ -18,8 +18,15 @@ test('WallStack ships a single dependency-free CLI and matching plugin manifests
 
 test('published files contain runtime inputs and omit local materials', () => {
   const pkg = JSON.parse(readFileSync('package.json'));
-  for (const rel of ['AGENTS.md','.wallstack/walls.json','.codex/','.agents/','docs/guide/','docs/contracts/']) {
+  for (const rel of [
+    'AGENTS.md', '.wallstack/walls.json', '.codex/agents/', '.codex/hooks/', '.codex/hooks.json',
+    '.codex/config.template.toml', '.codex-plugin/plugin.json', '.agents/plugins/marketplace.json',
+    '.agents/skills/', 'docs/guide/', 'docs/contracts/'
+  ]) {
     assert.ok(pkg.files.includes(rel), rel);
+  }
+  for (const rel of ['.agents/', '.codex/', '.codex-plugin/']) {
+    assert.ok(!pkg.files.includes(rel), rel);
   }
   assert.ok(!pkg.files.includes('docs/'));
   assert.ok(!pkg.files.includes('references/'));
@@ -35,8 +42,11 @@ test('package, marketplace and plugin link to the public project', () => {
   const plugin = load('plugin.json');
   const market = load('.agents/plugins/marketplace.json');
   assert.equal(pkg.homepage, url);
+  assert.equal(pkg.bugs.url, url + '/issues');
   assert.equal(pkg.repository.url, url + '.git');
   assert.equal(market.owner.url, url);
+  assert.equal(market.plugins.find(entry => entry.name === pkg.name).version, pkg.version);
+  assert.equal(plugin.version, pkg.version);
   assert.equal(plugin.homepage, url);
   assert.equal(plugin.repository, url);
   assert.equal(plugin.author.url, url);

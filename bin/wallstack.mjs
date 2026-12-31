@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import path from 'node:path';
+import fs from 'node:fs';
+import { runPrePush } from '../lib/pre-push.mjs';
 import { cliProjectRoot } from '../.codex/hooks/project-root.mjs';
 import { cleanupArena, formatArenaScore, initArena, scoreArena } from '../lib/arena.mjs';
 import { formatAuditReport, runAudit } from '../lib/auditor.mjs';
@@ -12,7 +14,7 @@ import { archiveDelta, formatDeltaList, initDelta, listDeltas } from '../lib/del
 import { formatDoctorReport, runDoctor } from '../lib/doctor.mjs';
 import { clearFreeze, getFreezeStatus, setFreeze } from '../lib/freeze.mjs';
 import { formatGardenReport, runGarden } from '../lib/garden.mjs';
-import { formatInitSummary, runInit } from '../lib/installer.mjs';
+import { setupCommand } from './setup.mjs';
 import { formatIntakeReport, initFeatureMaps, triageIssue } from '../lib/intake.mjs';
 import { formatLoopSummary, runLoop } from '../lib/loop.mjs';
 import { formatModelCheckReport, initStateMachineSpec, modelCheckSpec } from '../lib/model-check.mjs';
@@ -27,8 +29,8 @@ import { formatWatchPrReport, runWatchPr } from '../lib/watch-pr.mjs';
 import { auditWorktrees, createWorktree, formatWorktreeAudit, formatWorktreeList, listWorktrees, pruneWorktrees } from '../lib/worktree.mjs';
 
 const BOOLEAN_FLAGS = new Set([
-  'all', 'force', 'json', 'dry-run', 'status', 'with-workflow', 'configure-codex',
-  'no-codex', 'no-walls', 'plugin', 'copy-hooks', 'write', 'off', 'garden', 'walls-only',
+  'all', 'force', 'json', 'demo', 'dry-run', 'status', 'with-workflow', 'configure-codex',
+  'no-codex', 'no-walls', 'plugin', 'copy-hooks', 'pre-push', 'review-base', 'write', 'off', 'garden', 'walls-only',
   'revert-on-regress', 'allow-undeclared-files', 'diff', 'strict',
   'pilot', 'validate-only', 'create-delta', 'expect-fail', 'no-deadlock'
 ]);
@@ -61,6 +63,10 @@ async function main() {
   }
 
   const command = args[0];
+  if (command !== 'hook' && command !== 'pre-push' && (args.includes('-h') || args.includes('--help'))) {
+    printHelp(command !== 'init');
+    return;
+  }
   if (command === 'hook') {
     runHookDispatcher(args.slice(1));
     return;
@@ -69,38 +75,41 @@ async function main() {
   const { positional, flags } = parseFlags(args.slice(1));
 
   try {
+    if (command === 'check' || command === 'verify') {
+      const allowed = new Set(['cmd', 'base', 'review-base', 'remote', 'tasks', 'task-id', 'diff', 'json']);
+      if (command === 'check') {
+        allowed.add('garden');
+        allowed.add('walls-only');
+      }
+      for (const [key, value] of Object.entries(flags)) {
+        if (!allowed.has(key)) throw new Error(`Unknown ${command} option --${key}`);
+        if (BOOLEAN_FLAGS.has(key) ? value !== true : typeof value !== 'string' || !value.trim()) {
+          throw new Error(`Invalid value for --${key}`);
+        }
+      }
+      if (flags.base && flags['review-base']) throw new Error('Specify --base <revision> or --review-base.');
+      if (positional.length > 1 || positional[0]?.startsWith('-')) throw new Error(`Usage: wallstack ${command} [dir] [options]`);
+      const verify = command === 'verify';
+      const result = (verify ? runVerify : runCheck)({
+        cwd: positional[0] || cliProjectRoot(),
+        cmd: flags.cmd, base: flags.base, remote: flags.remote, diff: Boolean(flags.diff),
+        garden: Boolean(flags.garden), wallsOnly: Boolean(flags['walls-only']),
+        tasksFile: flags.tasks && path.resolve(positional[0] || '.', flags.tasks),
+        taskId: flags['task-id']
+      });
+      const format = verify ? formatVerifyResult : formatCheckReport;
+      process.stdout.write(flags.json ? JSON.stringify(result, null, 2) + '\n' : format(result));
+      process.exitCode = (verify ? result.passed : result.ok) ? 0 : 1;
+      return;
+    }
     switch (command) {
-      case 'init': {
-        const res = runInit({
-          scope: typeof flags.scope === 'string' ? flags.scope : 'project',
-          force: Boolean(flags.force),
-          plugin: Boolean(flags.plugin),
-          copyHooks: Boolean(flags['copy-hooks']),
-          withWorkflow: Boolean(flags['with-workflow']),
-          configureCodex: flags['no-codex'] ? false : true,
-          noWalls: Boolean(flags['no-walls']),
-          cwd: positional[0] || undefined
-        });
-        process.stdout.write(formatInitSummary(res));
-        process.exit(0);
-        break;
-      }
-      case 'check': {
-        const cwd = positional[0] || cliProjectRoot();
-        const res = runCheck({
-          cwd,
-          cmd: typeof flags.cmd === 'string' ? flags.cmd : undefined,
-          base: typeof flags.base === 'string' ? flags.base : undefined,
-          diff: Boolean(flags.diff),
-          garden: Boolean(flags.garden),
-          wallsOnly: Boolean(flags['walls-only']),
-          tasksFile: typeof flags.tasks === 'string' ? path.resolve(positional[0] || '.', flags.tasks) : undefined,
-          taskId: typeof flags['task-id'] === 'string' ? flags['task-id'] : undefined
-        });
-        process.stdout.write(flags.json ? `${JSON.stringify(res, null, 2)}\n` : formatCheckReport(res));
-        process.exit(res.ok ? 0 : 1);
-        break;
-      }
+      case 'pre-push':
+        runPrePush(args[1] || cliProjectRoot(), args[2] || 'origin', fs.readFileSync(0, 'utf8'));
+        return;
+      case 'platform':
+      case 'init':
+        setupCommand(command, positional, flags, BOOLEAN_FLAGS);
+        return;
       case 'status': {
         const st = runStatus(positional[0] || cliProjectRoot());
         if (flags.json) {
@@ -225,18 +234,6 @@ async function main() {
         process.exit(0);
         break;
       }
-      case 'verify': {
-        const cwd = positional[0] || cliProjectRoot();
-        const res = runVerify({
-          cmd: typeof flags.cmd === 'string' ? flags.cmd : undefined,
-          tasksFile: typeof flags.tasks === 'string' ? path.resolve(positional[0] || '.', flags.tasks) : undefined,
-          taskId: typeof flags['task-id'] === 'string' ? flags['task-id'] : undefined,
-          cwd
-        });
-        process.stdout.write(formatVerifyResult(res));
-        process.exit(res.passed ? 0 : 1);
-        break;
-      }
       case 'loop': {
         const res = runLoop(positional[0], {
           maxIterations: flags['max-iterations'] ? Number.parseInt(flags['max-iterations'], 10) : 10,
@@ -293,7 +290,7 @@ async function main() {
         break;
       }
       case 'garden': {
-        const report = runGarden(positional[0] || process.cwd(), { diffOnly: Boolean(flags.diff) });
+        const report = runGarden(positional[0] || cliProjectRoot(), { diffOnly: Boolean(flags.diff) });
         process.stdout.write(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatGardenReport(report));
         process.exit(flags.strict && report.highCount > 0 ? 1 : 0);
         break;

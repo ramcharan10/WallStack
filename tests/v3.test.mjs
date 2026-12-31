@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { runInit } from '../lib/installer.mjs';
 import { PACKAGE_ROOT, readJsonSafe, writeJson } from '../lib/paths.mjs';
-import { runValidate } from '../lib/validator.mjs';
+import { formatValidateResult, runValidate } from '../lib/validator.mjs';
 import { detectVerifyCommand, discoverWalls } from '../lib/walls-discover.mjs';
 import { checkWalls } from '../lib/walls.mjs';
 
@@ -154,15 +154,19 @@ test('freeze --off lifts active freeze and playbook command reads bundled playbo
   assert.ok(readPb.stdout.length > 50);
 });
 
-test('validate privacy hygiene catches hardcoded home paths, tokens, and missing gitignore entries', (t) => {
+function validationFixture(t) {
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-privacy-'));
   t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
-  for (const rel of ['package.json', 'plugin.json', '.codex-plugin', '.agents', '.codex', '.wallstack/walls.json',
-    'playbooks', 'templates', 'evals', 'docs', 'lib', 'bin', 'AGENTS.md', 'README.md', 'CONTRIBUTING.md', '.gitignore']) {
+  const { files } = readJsonSafe(path.join(PACKAGE_ROOT, 'package.json'));
+  for (const rel of [...files, 'package.json', 'CONTRIBUTING.md', '.gitignore']) {
     fs.cpSync(path.join(PACKAGE_ROOT, rel), path.join(copy, rel), { recursive: true });
   }
   assert.equal(runValidate(copy).ok, true);
+  return copy;
+}
 
+test('validate privacy hygiene catches hardcoded home paths, tokens, and missing gitignore entries', (t) => {
+  const copy = validationFixture(t);
   const leakHome = '/' + 'Users' + '/alice/secret/project';
   fs.appendFileSync(path.join(copy, 'README.md'), `\nSee ${leakHome}\n`);
   const homeFail = runValidate(copy);
@@ -174,4 +178,105 @@ test('validate privacy hygiene catches hardcoded home paths, tokens, and missing
   const ignoreFail = runValidate(copy);
   assert.equal(ignoreFail.ok, false);
   assert.ok(ignoreFail.errors.some((e) => /\.gitignore missing/i.test(e)));
+});
+
+test('privacy checks cover registry inputs and tracked files without printing private values', t => {
+  const root = validationFixture(t);
+  const git = (...args) => execFileSync('git', args, { cwd: root });
+  git('init', '-q');
+  const email = ['private+dev', 'mail.example'].join('@');
+  const phone = ['+61', '491', '570', '006'].join(' ');
+  const token = 'npm_' + 'a'.repeat(30);
+  const foreignName = ['P', 'Stack'].join('');
+  const project = path.join(root, 'package.json');
+  const pkg = readJsonSafe(project);
+  fs.writeFileSync(path.join(root, '.env'), email);
+  fs.writeFileSync(path.join(root, 'guide.md'), 'WallStack, test@example.org');
+  git('add', 'guide.md');
+  assert.deepEqual(runValidate(root).errors, []);
+
+  writeJson(project, { ...pkg, author: { name: pkg.author, email } });
+  fs.appendFileSync(path.join(root, 'lib/validator.mjs'), '\n// ' + token);
+  fs.writeFileSync(path.join(root, 'guide.md'), [phone, foreignName].join('\n'));
+  const errors = runValidate(root).errors.join('\n');
+  assert.match(errors, /email address.*package\.json/i);
+  assert.match(errors, /npm token.*lib\/validator\.mjs/);
+  assert.match(errors, /phone number.*guide\.md/i);
+  assert.match(errors, /external project.*guide\.md/i);
+  for (const secret of [email, phone, token, foreignName]) assert.ok(!errors.includes(secret));
+});
+
+test('privacy checks reject foreign creator metadata and sensitive tracked filenames', t => {
+  const root = validationFixture(t);
+  const project = path.join(root, 'package.json');
+  const pkg = readJsonSafe(project);
+  writeJson(project, { ...pkg, author: 'Another Developer' });
+  fs.writeFileSync(path.join(root, '.npmrc'), '');
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '-f', '.npmrc'], { cwd: root });
+  const errors = runValidate(root).errors.join('\n');
+  assert.match(errors, /author.*package\.json/i);
+  assert.match(errors, /private file.*\.npmrc/i);
+});
+
+test('extracted packages include implicit files in the privacy scan and redact diagnostics', t => {
+  const root = validationFixture(t);
+  const email = ['private', 'example.org.other'].join('@');
+  const license = path.join(root, 'LICENSE.md');
+  fs.writeFileSync(license, 'test@example.org. WallStack by @ramcharan10');
+  assert.deepEqual(runValidate(root).errors, []);
+
+  fs.writeFileSync(license, email, 'utf16le');
+  fs.writeFileSync(path.join(root, '._' + email), '');
+  fs.writeFileSync(path.join(root, 'extra.md'), ['file://', 'Users', 'private'].join('/') + '\nCreated by ' + '@someone');
+  const output = formatValidateResult(runValidate(root));
+  assert.match(output, /email address.*LICENSE.md/);
+  assert.match(output, /external creator reference.*extra.md/);
+  assert.match(output, /home path.*extra.md/);
+  assert.match(output, /filename \(redacted\)/);
+  assert.ok(!output.includes(email) && !output.includes(root));
+});
+
+test('privacy scan rejects external symlinks without reporting the target', t => {
+  const root = validationFixture(t);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-external-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const ignore = path.join(root, '.gitignore');
+  fs.renameSync(ignore, path.join(outside, 'local'));
+  fs.symlinkSync(outside, ignore, 'dir');
+  const output = formatValidateResult(runValidate(root));
+  assert.match(output, /\.gitignore must be a regular file/);
+  assert.match(output, /outside the project/);
+  assert.ok(!output.includes(outside));
+});
+
+test('packed validation rejects version drift even when both plugin files agree', t => {
+  const root = validationFixture(t);
+  const file = path.join(root, '.agents/plugins/marketplace.json');
+  const market = readJsonSafe(file);
+  market.plugins[0].version += '-stale';
+  writeJson(file, market);
+  assert.match(runValidate(root).errors.join('\n'), /marketplace.*version/i);
+});
+
+test('npm excludes local Codex state and packed validation rejects it by path', t => {
+  const root = validationFixture(t);
+  const local = ['.codex/config.toml', '.codex/log/local.log', '.codex/sessions/run.jsonl', '.codex/auth.json'];
+  for (const rel of local) {
+    const file = path.join(root, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'fixture');
+  }
+  const errors = runValidate(root).errors.join('\n');
+  for (const rel of ['.codex/config.toml', '.codex/log', '.codex/sessions', '.codex/auth.json']) {
+    assert.ok(errors.includes('Private file in public repository or package: ' + rel), rel);
+  }
+  const [archive] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--offline', '--json'], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, npm_config_cache: path.join(root, '.cache') }
+  }));
+  const packed = new Set(archive.files.map(file => file.path));
+  for (const rel of local) assert.ok(!packed.has(rel), rel);
+  for (const rel of ['.codex/config.template.toml', '.codex/hooks.json', '.agents/plugins/marketplace.json']) {
+    assert.ok(packed.has(rel), rel);
+  }
 });

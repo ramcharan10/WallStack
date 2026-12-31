@@ -1,11 +1,25 @@
 ---
 name: wallstack
-description: Adaptive front-door workflow router for OpenAI Codex. Use on complex, ambiguous, or multi-file engineering tasks to classify Complexity Tiers 0-3, match one playbook, enforce 2-line task restatement, and coordinate Codex Multi-Agent V2 subagents cleanly.
+description: Set up and verify Android, iOS and web projects in Codex. Use for WallStack platform selection, architecture checks, or routing complex engineering work to a playbook.
 ---
 
 # WallStack Adaptive Router (Codex-Native)
 
 Invoke `$wallstack` when a task benefits from structured routing. Never inject ceremony into trivial edits.
+
+## Platform workflows
+
+Use the requested mode or run `wallstack platform --json` in the project directory to identify the affected platform. Read only the relevant guide relative to this SKILL.md.
+
+| Request | Workflow |
+| --- | --- |
+| `$wallstack android` | [Android and Gradle](platforms/android.md) |
+| `$wallstack ios` | [Swift, SwiftPM and Xcode](platforms/ios.md) |
+| `$wallstack web` | [Web workspaces and browser checks](platforms/web.md) |
+
+For a first walkthrough, run `wallstack platform --demo --platform <name>` and explain one blocked edit and its repair. A preview or explanation ends here. For setup, preview the proposed runner, check existing config and match the project's installation mode. Run the relevant checks after authorized edits.
+
+For experienced users, give the exact command, directory, rule ID and remaining coverage gaps. In mixed projects distinguish the focused test result from the combined verification. Keep any trusted command override intact.
 
 ## Step 1: Classify Complexity Tier
 

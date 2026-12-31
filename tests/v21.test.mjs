@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import http from 'node:http';
+import { listenFixture } from './fixture-server.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -161,8 +162,8 @@ const chromeBin = findChromeBinary();
 
 test(
   'browse drives real headless Chrome over native Node WebSocket CDP end-to-end',
-  { skip: !chromeBin ? 'No Chrome/Chromium binary installed locally' : false },
   async () => {
+    assert.ok(chromeBin, 'Install Chrome or Chromium to run the browser integration test.');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallstack-browse-'));
     const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -172,12 +173,10 @@ test(
       </body></html>`);
     });
 
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    const { port } = server.address();
-    const url = `http://127.0.0.1:${port}/`;
     const shotPath = path.join(dir, 'shot.png');
 
     try {
+      const url = (await listenFixture(server)) + '/';
       // Hosted runners sometimes need more time to initialize a fresh profile.
       const session = await startBrowse({ cwd: dir, startupTimeoutMs: 30_000 });
       assert.ok(session.port > 0 && session.pid > 0);

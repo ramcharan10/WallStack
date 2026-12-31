@@ -1,17 +1,21 @@
 import path from 'node:path';
-import { jsImports } from './js-imports.mjs';
+import { jsImports, componentImports, isWebClient } from './js-imports.mjs';
+import { nativeImports } from './native-imports.mjs';
 
-export const SKIP_DIRS = new Set(['.git', 'node_modules', '.wallstack', 'dist', 'build', 'coverage']);
-const CODE_EXTENSIONS = new Set([
+export const SKIP_DIRS = new Set([
+  '.git', 'node_modules', '.wallstack', 'dist', 'build', 'coverage',
+  '.next', '.nuxt', '.svelte-kit', '.build', 'DerivedData', 'Pods', '.gradle', '.cxx', '.kotlin'
+]);
+export const CODE_EXTENSIONS = new Set([
   '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.tsx', '.jsx',
-  '.py', '.go', '.rs'
+  '.py', '.go', '.rs', '.kt', '.java', '.swift', '.vue', '.svelte'
 ]);
 
 export function normalizePosix(p) {
   return p.replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
-export function globToRegExp(glob) {
+export function globToRegExp(glob, ignoreCase = false) {
   const norm = normalizePosix(String(glob || '').trim());
   let re = '^';
   for (let i = 0; i < norm.length; i++) {
@@ -37,13 +41,13 @@ export function globToRegExp(glob) {
     }
   }
   re += '$';
-  return new RegExp(re);
+  return new RegExp(re, ignoreCase ? 'i' : '');
 }
 
-export function matchesAnyGlob(relPath, patterns) {
+export function matchesAnyGlob(relPath, patterns, ignoreCase = false) {
   const norm = normalizePosix(relPath);
   const list = Array.isArray(patterns) ? patterns : patterns ? [patterns] : [];
-  return list.some((p) => globToRegExp(p).test(norm));
+  return list.some((p) => globToRegExp(p, ignoreCase).test(norm));
 }
 
 export function extractImports(content, filePath = '') {
@@ -53,6 +57,8 @@ export function extractImports(content, filePath = '') {
 
   const isJsTs = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.tsx', '.jsx', ''].includes(ext);
   if (isJsTs) return jsImports(lines);
+  if (ext === '.vue' || ext === '.svelte') return componentImports(lines.join('\n'));
+  if (['.kt', '.java', '.swift'].includes(ext)) return nativeImports(lines, ext);
   const isPy = ext === '.py';
   const isGo = ext === '.go';
   const isRs = ext === '.rs';
@@ -101,7 +107,7 @@ function countLines(text) {
   return lines.length;
 }
 
-export function scanFile(rel, content, rules) {
+export function scanFile(rel, content, rules, ignoreCase = false) {
   const violations = [];
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const lineCount = countLines(content);
@@ -112,14 +118,23 @@ export function scanFile(rel, content, rules) {
     if (!rule || !rule.id || !rule.type) continue;
 
     if (rule.type === 'forbidden-import') {
-      if (!CODE_EXTENSIONS.has(ext) || !matchesAnyGlob(rel, rule.from)) continue;
+      if (!CODE_EXTENSIONS.has(ext) || !matchesAnyGlob(rel, rule.from, ignoreCase)) continue;
+      if (rule.clientOnly && !isWebClient(rel, content) && !matchesAnyGlob(rel, rule.clientFolders, ignoreCase)) continue;
       for (const imp of imports) {
+        const local = /^(?:\.{1,2}\/|\/|[@~]\/|#|src\/)/.test(imp.specifier);
+        const deny = rule.localDeny && local ? [rule.deny, rule.localDeny].flat() : rule.deny;
         const candidates = [imp.specifier];
         if (imp.specifier.startsWith('.')) {
           const resolved = normalizePosix(path.posix.normalize(path.posix.join(path.posix.dirname(rel), imp.specifier)));
           candidates.push(resolved);
         }
-        const hit = candidates.some((cand) => matchesAnyGlob(cand, rule.deny));
+        const hit = candidates.some(cand => {
+          if (matchesAnyGlob(cand, deny, ignoreCase)) return true;
+          if (!/\.(?:[mc]?[jt]sx?|vue|svelte)$/i.test(rel)) return false;
+          const bare = cand.replace(/(?!^)[?#].*$/, '');
+          return Boolean(bare) && (matchesAnyGlob(bare, deny, ignoreCase) ||
+            matchesAnyGlob(bare + '/', deny, ignoreCase));
+        });
         if (hit) {
           violations.push({
             ruleId: rule.id,
@@ -134,7 +149,7 @@ export function scanFile(rel, content, rules) {
         }
       }
     } else if (rule.type === 'forbidden-pattern') {
-      if (!matchesAnyGlob(rel, rule.files)) continue;
+      if (!matchesAnyGlob(rel, rule.files, ignoreCase)) continue;
       let regex;
       try {
         regex = new RegExp(rule.pattern, rule.flags || '');
@@ -156,7 +171,7 @@ export function scanFile(rel, content, rules) {
         }
       }
     } else if (rule.type === 'max-lines') {
-      if (!matchesAnyGlob(rel, rule.files)) continue;
+      if (!matchesAnyGlob(rel, rule.files, ignoreCase)) continue;
       const max = Number(rule.max);
       if (Number.isInteger(max) && max > 0 && lineCount > max) {
         violations.push({

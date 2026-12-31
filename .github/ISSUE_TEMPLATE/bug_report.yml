@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a reproducible error, a missed violation or a valid change that was blocked.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a suspected vulnerability, [report it privately](https://github.com/ramcharan10/WallStack/security/advisories/new).
+        Remove credentials, private paths, proprietary code and session logs from examples.
+  - type: input
+    id: environment
+    attributes:
+      label: Versions and environment
+      description: Include WallStack, Node.js, Codex if used, OS, and installation method.
+      placeholder: "wallstack --version, node --version, codex --version, OS, npx or plugin"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Project type
+      options:
+        - Android
+        - iOS or Swift
+        - Web
+        - Mixed repository
+        - Other or unknown
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use a small public example. Include the command, relevant rule and minimal file layout.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect, and what happened?
+      description: Include the exact error or rule ID and a nearby valid example when applicable.
+    validations:
+      required: true
