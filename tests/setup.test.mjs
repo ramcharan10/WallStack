@@ -104,7 +104,10 @@ test('Xcode setup leaves the gate off until a trusted command is provided and pr
   const config = path.join(cwd, '.wallstack/config.json');
   const initial = JSON.parse(fs.readFileSync(config));
   assert.equal(initial.strictEvidenceGate, false);
-  assert.match(formatInitSummary(first), /npx wallstack init --plugin --verify-cmd/);
+  const guidance = formatInitSummary(first);
+  assert.match(guidance, /Run wallstack init --plugin --verify-cmd/);
+  assert.match(guidance, /codex plugin marketplace add "\$WALLSTACK_SOURCE"/);
+  assert.doesNotMatch(guidance, /npx wallstack|marketplace add ramcharan10\//);
   initial.frozenPaths = ['Secrets'];
   fs.writeFileSync(config, JSON.stringify(initial));
   const verifyCommand = 'xcodebuild test -scheme Demo';
