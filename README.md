@@ -26,7 +26,7 @@ Use Git, Node.js 20+, and OpenAI Codex CLI 0.170+.
 
 ### Try the platform checks from source
 
-Platform detection and `--pre-push` require [WallStack 3.1.0](https://github.com/ramcharan10/WallStack/blob/main/CHANGELOG.md). If npm still shows 3.0.0, try these features from source.
+This guide covers [WallStack 3.1.0](https://github.com/ramcharan10/WallStack/blob/main/CHANGELOG.md). While npm is on 3.0.0, use the source checkout for setup and verification. The older installer can overwrite existing skills, agents and copied hooks, and its verification records are incompatible with the new plugin.
 
 ```sh
 git clone https://github.com/ramcharan10/WallStack.git
@@ -37,37 +37,41 @@ node bin/wallstack.mjs platform /path/to/your/project
 
 The demo compares blocked and allowed imports. The preview suggests a test command and shows which rules it can apply immediately. Both leave project files untouched. For a walkthrough in Codex, try `$wallstack android explain this project's checks`, `$wallstack ios` or `$wallstack web`.
 
-### One project with npm
+### Set up a project from source
 
-From the root of a trusted Git project, run one command. No global install is required.
+From the reviewed WallStack checkout, install the CLI in an isolated location. On macOS or Linux, run the following in the shell you use for Git and Codex.
 
 ```sh
-npx wallstack@latest init --copy-hooks
+export WALLSTACK_SOURCE="$PWD"
+npm install --global --prefix "$HOME/.local/wallstack" .
+export PATH="$HOME/.local/wallstack/bin:$PATH"
+wallstack --version
 ```
 
-Review the generated files, open Codex, approve the hooks you trust in `/hooks`, then type `$wallstack` and describe the change. Run `npx wallstack check` to run your tests and check the rules. Without a global install, prefix the CLI commands below with `npx`.
-
-Setup copies the skills, agents and hook scripts into the project. It preserves existing files with the same names by default. Review the test command in `.wallstack/config.json` and the proposed rules in `.wallstack/walls.json` before committing.
-
-### Multiple projects with a global CLI
+Keep the checkout in place and the same CLI on PATH in future sessions. Confirm the version is 3.1.0. Choose project hooks below or the [Codex plugin](#codex-plugin).
 
 ```sh
-npm install -g wallstack
-cd your-project
+cd /path/to/your/project
 wallstack init
 ```
 
-This mode runs hooks through the installed CLI. Make sure Codex can find `wallstack` on its PATH. Review `/hooks` in each project.
+Review the generated files, especially the test command in `.wallstack/config.json` and the rules in `.wallstack/walls.json`. In Codex, approve the hooks you trust in `/hooks`, then type `$wallstack` and describe the change. Run `wallstack check` to scan the project and run its tests.
 
 ### Codex plugin
 
+With the source CLI above on PATH, install the plugin from the same checkout. Run these commands in your trusted project.
+
 ```sh
-codex plugin marketplace add ramcharan10/WallStack
+codex plugin marketplace add "$WALLSTACK_SOURCE"
 codex plugin add wallstack@wallstack-marketplace
-npx wallstack init --plugin
+wallstack init --plugin
 ```
 
-Run the last command in each project. Pick the WallStack skill from the `$` menu and review `/hooks`. Choose one installation mode per project to avoid duplicate hooks. See [Codex setup](docs/CODEX_SETUP.md) for plugin settings and upgrades.
+Run the last command in each project. Pick the WallStack skill from the `$` menu and review `/hooks`. Use the matching CLI for `wallstack check` and `wallstack verify`. Choose one installation mode per project to avoid duplicate hooks.
+
+### After 3.1.0 is published to npm
+
+For a one-off install in a trusted project, use `npx wallstack@3.1.0 init --copy-hooks` and `npx wallstack@3.1.0 check`. See [Codex setup](docs/CODEX_SETUP.md) for the global CLI and upgrades.
 
 ## What works in my project?
 

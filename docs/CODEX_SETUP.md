@@ -2,26 +2,26 @@
 
 Use WallStack with Git, Node.js 20+, and OpenAI Codex CLI 0.170+. Browser QA (`wallstack browse`) uses Node.js 22+ and Chrome or Chromium.
 
-This guide covers 3.1.0. Check `npx wallstack@latest --version` first. For platform detection or the pre-push hook on an older npm release, [try the CLI from source](../README.md#try-the-platform-checks-from-source).
+This guide covers 3.1.0. [Install the CLI from the reviewed checkout](../README.md#set-up-a-project-from-source) while npm is on 3.0.0. Use the same version for setup, hooks and verification. The older CLI can overwrite existing skills, agents and copied hooks. Its verification records lack the review commit required by 3.1.0.
 
-## 1. One project with npm
+## 1. One project with npm after the 3.1.0 release
 
 Run this in the root of a trusted Git project.
 
 ```sh
-npx wallstack@latest init --copy-hooks
+npx wallstack@3.1.0 init --copy-hooks
 ```
 
-With npx, setup automatically copies the hooks. They run directly with Node after npm exits. When using the global CLI, pass `--copy-hooks` to get the same behavior. In Codex, review project trust and use `/hooks` to approve the handlers. Try `$wallstack` with a concrete task, then run `npx wallstack check` after the edit. Prefix any `wallstack` command in this guide with `npx` if the CLI is not on PATH.
+The copied hooks run directly with Node after npm exits. In Codex, review project trust and use `/hooks` to approve the handlers. Try `$wallstack` with a concrete task, then run `npx wallstack@3.1.0 check` after the edit. When using npx, replace `wallstack` in later commands with `npx wallstack@3.1.0`.
 
 Review new and updated files before committing. A normal installation preserves existing skill, agent and script files with matching names. Check for conflicts before approving hooks. Use `--force` only if you intend to replace your skills, agents, copied hooks, starter policy and AGENTS.md. It preserves your custom `.wallstack/.gitignore`.
 
 ## 2. Global CLI
 
-Install once globally, then initialize any trusted repository in one command:
+If you already installed the source CLI, run only `wallstack init` in your project. After 3.1.0 is published, you can install the same version globally from npm.
 
 ```sh
-npm install -g wallstack
+npm install -g wallstack@3.1.0
 cd your-project
 wallstack init
 ```
@@ -33,17 +33,17 @@ wallstack init
 - Merges handlers into `.codex/hooks.json`, enables `hooks` and `plugin_hooks` in `.codex/config.toml`, installs skills and agents, and runs `wallstack doctor`. The `--no-codex` option skips the TOML edit only.
 - Does **not** pollute your repo root with `playbooks/` or `docs/contracts/`—skills read bundled playbooks via `wallstack playbook <name>`.
 
-Inspect `.wallstack/walls.json` and `.wallstack/config.json`, commit them, then open `codex` and run `/hooks` once to approve the WallStack hooks. Upgrading later is just `npm install -g wallstack@latest` without modifying `.codex/hooks.json`.
+Inspect `.wallstack/walls.json` and `.wallstack/config.json`, commit them, then open `codex` and run `/hooks` once to approve the WallStack hooks. Check `wallstack --version` after upgrades. Compare copied files with the new version before replacing them.
 
 ## 3. Codex plugin
 
-Register WallStack directly from GitHub as a Codex plugin, then scaffold only `.wallstack/` per project:
+Use the same reviewed checkout and `WALLSTACK_SOURCE` variable as in the [source setup](../README.md#set-up-a-project-from-source). Register it as a Codex plugin and scaffold only `.wallstack/` in your project.
 
 ```sh
-codex plugin marketplace add ramcharan10/WallStack
+codex plugin marketplace add "$WALLSTACK_SOURCE"
 codex plugin add wallstack@wallstack-marketplace
-cd your-project
-npx wallstack init --plugin
+cd /path/to/your/project
+wallstack init --plugin
 ```
 
 Enable plugin hooks in your Codex config (`~/.codex/config.toml` or `.codex/config.toml`):
@@ -54,7 +54,7 @@ hooks = true
 plugin_hooks = true
 ```
 
-Review `/hooks` and type `$` to select WallStack. Avoid running both plugin hooks and project WallStack hooks in the same repo. The plugin supplies skills and hooks. Use `npx wallstack` for terminal commands. Project-local agent definitions are installed by the CLI modes above.
+Review `/hooks` and type `$` to select WallStack. Avoid running both plugin hooks and project WallStack hooks in the same repo. The plugin supplies skills and hooks. Use the matching `wallstack` CLI on PATH for `check` and `verify`. Project-local agent definitions are installed by the CLI modes above.
 
 ## Android
 
@@ -74,19 +74,19 @@ For a specific module and variant, use its actual task, for example `wallstack i
 Try `$wallstack web` in Codex. Check the detected package manager and script. WallStack considers `test:ci`, `test`, `test:unit` and `test:run` in order. It recognizes common watch flags and adds one-shot arguments to simple Vitest and React Scripts commands. Review wrapper scripts and use a noninteractive command that exits after one run.
 
 ```sh
-npx wallstack init --copy-hooks --verify-cmd "npm run test:ci"
+wallstack init --verify-cmd "npm run test:ci"
 ```
 
-After editing, run `npx wallstack check`. Use the browser to verify the affected user journey, including small screens and error states. Test server-side authorization and data rules separately.
+After editing, run `wallstack check`. Use the browser to verify the affected user journey, including small screens and error states. Test server-side authorization and data rules separately.
 
 ## iOS apps and Swift packages
 
 Try `$wallstack ios` in Codex. Host-compatible Swift packages with tests use `swift test`. For an Xcode app, setup looks for a unique shared scheme with tests or a test plan. On macOS it can select an available iOS simulator by name. Review the result against `xcodebuild -list` and `xcrun simctl list devices available`. Choose the actual scheme and simulator when detection is ambiguous.
 
 ```sh
-npx wallstack platform --scheme MyApp --simulator "iPhone 16"
-npx wallstack init --copy-hooks --scheme MyApp --simulator "iPhone 16"
-npx wallstack check
+wallstack platform --scheme MyApp --simulator "iPhone 16"
+wallstack init --scheme MyApp --simulator "iPhone 16"
+wallstack check
 ```
 
 Setup prefers a workspace that references the project. For private schemes, unusual names or a specific destination, use `--verify-cmd` with your trusted `xcodebuild test` command. Use `--plugin` for an existing plugin install. Setup saves the command without running it. Ignore build products in Git so the snapshot stays stable.
@@ -141,6 +141,8 @@ WallStack reads tracked settings from the automatically selected merge-base firs
 ### Checking outgoing commits
 
 Run `wallstack init --pre-push` to install or upgrade the Git hook. Custom hooks are preserved. If you manage a shared `core.hooksPath`, integrate `wallstack pre-push . "$1"` yourself and forward Git's original stdin to each check.
+
+Git runs `wallstack` from PATH and falls back to `npx wallstack` if it is missing. Keep the matching CLI on PATH for the shell or app that pushes. Version 3.0.0 lacks the pre-push command.
 
 The hook checks each incoming ref update from Git, ignoring deletions. It uses the previous remote tip or the source branch's upstream for a new destination, then the remote defaults. A clean checkout matching the outgoing commit can run in place. Other commits run in temporary detached worktrees. Ignored dependencies and build products are absent there. If a test requires those local files, check out the outgoing commit with a clean working tree and prepare its dependencies before pushing.
 
