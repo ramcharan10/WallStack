@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "wallstack",
-      "version": "3.0.1",
+      "version": "3.1.0",
       "description": "Pre-write architecture walls, code-aware Git-snapshot verification, and adaptive Codex workflows with zero runtime dependencies.",
       "source": "."
     }

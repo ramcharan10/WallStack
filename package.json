@@ -1,11 +1,14 @@
 {
   "name": "wallstack",
-  "version": "3.0.1",
-  "description": "Deterministic pre-write architecture walls, Codex hooks, and Git-snapshot verification for OpenAI Codex.",
+  "version": "3.1.0",
+  "description": "Block forbidden Codex patches before they reach disk and check that passing tests match the current Git snapshot. Includes Android, iOS and web rules.",
   "type": "module",
   "license": "MIT",
   "author": "ramcharan10",
   "homepage": "https://github.com/ramcharan10/WallStack",
+  "bugs": {
+    "url": "https://github.com/ramcharan10/WallStack/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/ramcharan10/WallStack.git"
@@ -14,6 +17,10 @@
     "codex",
     "openai-codex",
     "codex-plugin",
+    "android",
+    "ios",
+    "web-development",
+    "architecture-tests",
     "ai-engineering",
     "harness-engineering",
     "agent-skills",

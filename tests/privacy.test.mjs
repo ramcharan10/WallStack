@@ -42,7 +42,7 @@ test('public metadata links stay with the project and diagnostics omit the suppl
   fs.unlinkSync(config);
   const url = 'https://example.org/fixture';
   for (const [file, field] of [
-    [packageFile, 'homepage'], [packageFile, 'repository.url'],
+    [packageFile, 'homepage'], [packageFile, 'repository.url'], [packageFile, 'bugs.url'],
     [pluginFile, 'author.url'], [pluginFile, 'repository'], [pluginFile, 'homepage'],
     [pluginFile, 'interface.websiteURL'], [pluginFile, 'interface.supportURL'],
     ['.codex-plugin/plugin.json', 'author.url'], [catalogFile, 'owner.url']
