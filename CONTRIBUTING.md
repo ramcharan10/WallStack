@@ -1,6 +1,13 @@
 # Contributing to WallStack
 
-Reproduce a concrete failure, add a regression test and make the smallest change that fixes the observed behavior. Include a nearby valid operation in any test for a blocking rule. See the [evidence checklist](docs/contracts/evidence-contract.md).
+New contributors are welcome. Start with a [bug report or feature request](https://github.com/ramcharan10/WallStack/issues/new/choose), a small documentation fix or a failing example. Please follow the [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities through the [private security channel](SECURITY.md).
+
+## Your first pull request
+
+1. Fork WallStack, clone your fork and create a branch from the latest `main`.
+2. Run `node bin/wallstack.mjs platform --demo` to see the rules in action. No dependency installation is needed.
+3. For a bug, reproduce the failure and add a regression test. Include a nearby valid operation when testing a blocking rule. See the [evidence checklist](docs/contracts/evidence-contract.md).
+4. Run the relevant checks below. Open a pull request against `ramcharan10/WallStack:main` and describe what changed, how you tested it and any checks you could not run. Redact private paths and credentials.
 
 ## Local checks
 
@@ -36,8 +43,10 @@ npm pack --dry-run
 
 Keep the two plugin manifests identical. Keep the runtime dependency-free and preserve the limits in [AGENTS.md](AGENTS.md). Test proposed skill changes against relevant tasks with [the benchmark runner](evals/README.md). Keep private notes, reports, traces and raw patches outside the package.
 
-## Local release
+## Release preparation
 
-Run `npm run release:local -- 3.0.1` to test the next patch in an isolated copy. Use a machine that permits HTTP on the loopback interface. The command checks the source, aligns all four version fields in the copy, validates the archive, exercises a one-off npm install and the Codex marketplace, then runs the full suite. The original checkout and Git tags stay unchanged.
+Maintainers update the [changelog](CHANGELOG.md) and keep the version in `package.json`, both plugin manifests and `.agents/plugins/marketplace.json` in sync. Run `npm run release:local -- 3.1.0` to test this candidate in an isolated copy. Use the current version or its next patch. The command validates the archive, exercises a one-off npm install and the Codex marketplace, then runs the full suite. It leaves the checkout and tags unchanged.
 
-For an npm release, append `--publish`. This reruns the checks, verifies the single npm owner and publisher contact across registry records, refuses an existing version, publishes the tested archive directly, and compares the resulting registry integrity value. No Git push or hosted workflow is involved. Synchronize the four source manifests when recording the release in Git.
+Merging to `main` runs CI. For a hosted rehearsal, manually run the [Release workflow](.github/workflows/release.yml) on `main` with the dry run enabled. Publishing is a separate maintainer action. Pushing a matching release tag such as `v3.1.0` triggers npm trusted publishing and creates a GitHub release with the archive and checksum. Confirm the npm trusted publisher configuration before tagging.
+
+For an explicitly authorized local publication, `--publish` runs the registry identity and version checks, uploads the tested archive and verifies the public integrity value. Choose one publishing route per version.

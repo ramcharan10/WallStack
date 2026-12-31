@@ -2,12 +2,14 @@
 
 Use WallStack with Git, Node.js 20+, and OpenAI Codex CLI 0.170+. Browser QA (`wallstack browse`) uses Node.js 22+ and Chrome or Chromium.
 
+This guide covers 3.1.0. Check `npx wallstack@latest --version` first. For platform detection or the pre-push hook on an older npm release, [try the CLI from source](../README.md#try-the-platform-checks-from-source).
+
 ## 1. One project with npm
 
 Run this in the root of a trusted Git project.
 
 ```sh
-npx wallstack@latest init
+npx wallstack@latest init --copy-hooks
 ```
 
 With npx, setup automatically copies the hooks. They run directly with Node after npm exits. When using the global CLI, pass `--copy-hooks` to get the same behavior. In Codex, review project trust and use `/hooks` to approve the handlers. Try `$wallstack` with a concrete task, then run `npx wallstack check` after the edit. Prefix any `wallstack` command in this guide with `npx` if the CLI is not on PATH.

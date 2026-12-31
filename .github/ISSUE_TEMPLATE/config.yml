@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/ramcharan10/WallStack/security/advisories/new
+    about: Share security-sensitive findings with the maintainer.
+  - name: Installation and troubleshooting
+    url: https://github.com/ramcharan10/WallStack/blob/main/docs/CODEX_SETUP.md
+    about: Check setup, hook approval and test commands before filing an issue.
