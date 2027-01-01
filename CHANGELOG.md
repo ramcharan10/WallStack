@@ -12,6 +12,7 @@ Changes since [v3.0.0](https://github.com/ramcharan10/WallStack/releases/tag/v3.
 
 ### Changed
 
+- Pull requests to WallStack require local CI. GitHub Actions run only when a maintainer starts them.
 - One-off npm setup copies hook scripts so the project can run them after npm exits. Setup preserves existing files by default.
 - Stop, verification and architecture checks use the reviewed configuration and consider local commits since the review base. Tests must match the current Git snapshot and configured command.
 - Patch and shell checks handle more path variants, native imports and test shortcuts. Release checks inspect the packaged files and exercise an offline installation.

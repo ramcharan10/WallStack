@@ -1,6 +1,7 @@
 # AGENTS.md
 
 ## Commands
+- Full local CI: `npm run ci:local`
 - Test: `npm test`
 - Validate schemas & anti-bloat budgets: `npm run validate`
 - Audit harness readiness: `npm run audit`

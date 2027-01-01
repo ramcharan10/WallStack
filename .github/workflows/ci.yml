@@ -1,9 +1,7 @@
-name: CI
+name: Manual compatibility tests
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,33 +31,15 @@ jobs:
           node-version: ${{ matrix.node-version }}
           package-manager-cache: false
 
-      - name: Check the pull request against the base branch policy
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Check the selected revision against the main branch policy
         run: |
-          if [ -n "$BASE_SHA" ]; then
-            git rev-parse --verify "$BASE_SHA^{commit}"
-            if git cat-file -e "$BASE_SHA:.wallstack/walls.json" 2>/dev/null; then
-              checker=$(mktemp -d)
-              git archive "$BASE_SHA" bin lib .codex/hooks | tar -x -C "$checker"
-              node "$checker/bin/wallstack.mjs" walls --base "$BASE_SHA"
-            else
-              echo "Base predates the WallStack policy. Review this initial policy manually."
-            fi
-          fi
+          BASE_SHA=$(git merge-base HEAD origin/main)
+          checker=$(mktemp -d)
+          git archive "$BASE_SHA" bin lib .codex/hooks | tar -x -C "$checker"
+          node "$checker/bin/wallstack.mjs" walls --base "$BASE_SHA"
 
       - name: Install Codex CLI ${{ matrix.codex-version }}
         run: npm install -g @openai/codex@${{ matrix.codex-version }} && codex --version
 
       - name: Check policy, run tests and install the packed CLI and plugin
         run: npm run ci:local
-
-  required:
-    name: Required CI
-    if: always()
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - name: Require every matrix job to pass
-        run: test "${{ needs.verify.result }}" = success

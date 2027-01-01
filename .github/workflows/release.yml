@@ -1,15 +1,11 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
-      # Reserved for the original local patch workflow.
-      - '!v3.0.1'
   workflow_dispatch:
     inputs:
       dry_run:
         description: 'Run full verification and npm pack without publishing'
+        required: true
         type: boolean
         default: true
 
@@ -67,11 +63,11 @@ jobs:
           echo "RELEASE_CHECKSUM=$ASSETS/SHA256SUMS.txt" >> "$GITHUB_ENV"
 
       - name: Publish to npm via OIDC Trusted Publishing
-        if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
+        if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run == false && github.ref != 'refs/tags/v3.0.1'
         run: npm publish "$RELEASE_TARBALL" --provenance --access public
 
       - name: Attach tarball and checksums to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
+        if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run == false && github.ref != 'refs/tags/v3.0.1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
