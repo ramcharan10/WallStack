@@ -1,10 +1,12 @@
-name: WallStack Outer-Loop Intake Bot
+name: Manual issue triage
 
 on:
-  issues:
-    types: [labeled]
-  issue_comment:
-    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: 'Issue number to triage and comment on'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -12,11 +14,7 @@ permissions:
 
 jobs:
   triage:
-    if: >-
-      (github.event_name == 'issues' && github.event.label.name == 'wallstack-auto') ||
-      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
-        startsWith(github.event.comment.body, '/wallstack triage'))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -30,8 +28,10 @@ jobs:
       - name: Run WallStack issue triage
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
         run: |
+          [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq '.pull_request == null')" = true
           node ./bin/wallstack.mjs intake triage "$ISSUE_NUMBER" --json > triage.json
           node -e "const fs=require('fs'); console.log(JSON.parse(fs.readFileSync('triage.json','utf8')).commentMarkdown)" > comment.md
           gh issue comment "$ISSUE_NUMBER" --body-file comment.md

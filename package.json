@@ -59,6 +59,7 @@
   ],
   "scripts": {
     "ci:local": "node scripts/local-ci.mjs",
+    "ci:pr": "node scripts/pr-ci.mjs",
     "test": "node --experimental-websocket --test --test-concurrency=1 tests/*.test.mjs",
     "check": "node ./bin/wallstack.mjs check",
     "validate": "node ./bin/wallstack.mjs validate",

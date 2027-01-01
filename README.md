@@ -1,6 +1,6 @@
 # WallStack
 
-[![CI](https://github.com/ramcharan10/WallStack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ramcharan10/WallStack/actions/workflows/ci.yml)
+[![Local CI required](https://img.shields.io/badge/CI-local%20required-blue)](https://github.com/ramcharan10/WallStack/blob/main/CONTRIBUTING.md#required-local-ci)
 [![npm version](https://img.shields.io/npm/v/wallstack)](https://www.npmjs.com/package/wallstack)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -113,7 +113,7 @@ From a local checkout of this repo, run the live hook demonstration in a disposa
 npm run demo
 ```
 
-To run the full test suite (`npm test`), have `@openai/codex` on `PATH` (for real Codex hook integration tests) and Chrome or Chromium installed (for browser QA tests); see [Contributing](https://github.com/ramcharan10/WallStack/blob/main/CONTRIBUTING.md).
+Contributing to WallStack? Run `npm run ci:local` with the Codex CLI on `PATH` and Chrome or Chromium installed. It runs the full test suite and checks the packaged CLI and plugin. Every PR to `main` requires a [local CI result](https://github.com/ramcharan10/WallStack/blob/main/CONTRIBUTING.md#required-local-ci) for its latest commit. GitHub Actions run only on request.
 
 ## Documentation and community
 

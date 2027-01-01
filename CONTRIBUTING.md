@@ -29,6 +29,30 @@ npm run demo
 npm pack --dry-run
 ```
 
+## Required local CI
+
+Every change to `main` goes through an up-to-date PR. GitHub waits for **WallStack local CI** on the latest commit. Contributors can run `npm run ci:local` offline and share a summary. A maintainer reports the result using the GitHub CLI with permission to write commit statuses. No second reviewer is required.
+
+For example, start in a trusted checkout of the latest `main` with this repository as `origin`. Fetch PR 42 and review the changes, especially scripts, tests and configuration.
+
+```sh
+git fetch origin pull/42/head
+reviewed=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
+git diff HEAD..."$reviewed"
+```
+
+After reviewing the changes, use the saved commit ID in the same shell.
+
+```sh
+npm run ci:pr -- 42 "$reviewed"
+```
+
+The revision defaults to `HEAD` for your own reviewed branch. The command checks that the PR targets `main` and includes the current base, tests the exact commit in a temporary checkout, applies the base branch's architecture checker and runs `npm run ci:local`. It checks the PR again before reporting success. Only the status and a short description are posted. If the PR changes, fetch, review and run it again.
+
+This runs project code with your local account's permissions. The temporary checkout and separate home directory provide a clean test environment. Use an isolated machine for untrusted code. GitHub trusts accounts and apps with permission to write commit statuses, so limit that access.
+
+The [compatibility matrix](.github/workflows/ci.yml), [issue triage](.github/workflows/wallstack-bot.yml) and [release workflow](.github/workflows/release.yml) are manual. Pushes, PRs, labels, comments and tags do not start them. For issue triage, select `main` and enter an issue number to post the triage comment.
+
 ## Repository layout
 
 | Directory | Purpose |
@@ -47,6 +71,6 @@ Keep the two plugin manifests identical. Keep the runtime dependency-free and pr
 
 Maintainers update the [changelog](CHANGELOG.md) and keep the version in `package.json`, both plugin manifests and `.agents/plugins/marketplace.json` in sync. Run `npm run release:local -- 3.1.0` to test this candidate in an isolated copy. Use the current version or its next patch. The command validates the archive, exercises a one-off npm install and the Codex marketplace, then runs the full suite. It leaves the checkout and tags unchanged.
 
-Merging to `main` runs CI. For a hosted rehearsal, manually run the [Release workflow](.github/workflows/release.yml) on `main` with the dry run enabled. Publishing is a separate maintainer action. Pushing a matching release tag such as `v3.1.0` triggers npm trusted publishing and creates a GitHub release with the archive and checksum. Confirm the npm trusted publisher configuration before tagging.
+For a hosted rehearsal, manually run the [Release workflow](.github/workflows/release.yml) on `main` with the default dry run enabled. To publish an authorized release, confirm the npm trusted publisher configuration, select a matching version tag on `main` such as `v3.1.0` and explicitly turn off the dry run. This publishes to npm and creates a GitHub release with the archive and checksum.
 
 For an explicitly authorized local publication, `--publish` runs the registry identity and version checks, uploads the tested archive and verifies the public integrity value. Choose one publishing route per version.

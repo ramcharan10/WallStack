@@ -67,9 +67,24 @@ test('new release notes do not import contributor credits or pull request titles
   assert.match(release, /gh release create .*--notes /);
 });
 
-test('public issue triage bot restricts comment triggers to maintainers and avoids phantom deltas', () => {
+test('repository workflows only run on manual dispatch and release defaults to a dry run', () => {
+  const dir = path.join(PACKAGE_ROOT, '.github/workflows');
+  for (const file of fs.readdirSync(dir).filter(name => /\.ya?ml$/.test(name))) {
+    const source = fs.readFileSync(path.join(dir, file), 'utf8');
+    const events = source.match(/^on:\n((?:[ \t].*\n|\n)+)/m)?.[1];
+    assert.ok(events, file);
+    assert.deepEqual(events.split('\n').filter(line => /^  \S/.test(line)), ['  workflow_dispatch:'], file);
+  }
+  const release = fs.readFileSync(path.join(dir, 'release.yml'), 'utf8');
+  assert.match(release, /dry_run:[\s\S]*?default: true/);
+  assert.equal(release.match(/startsWith\(github.ref, 'refs\/tags\/v'\) && inputs.dry_run == false/g)?.length, 2);
+});
+
+test('issue triage accepts a manually selected issue on main and avoids PRs and phantom deltas', () => {
   const bot = fs.readFileSync(path.join(PACKAGE_ROOT, '.github/workflows/wallstack-bot.yml'), 'utf8');
-  assert.match(bot, /author_association/);
-  assert.match(bot, /!github\.event\.issue\.pull_request/);
+  assert.match(bot, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(bot, /ISSUE_NUMBER: \$\{\{ inputs\.issue_number \}\}/);
+  assert.match(bot, /\.pull_request == null/);
+  assert.doesNotMatch(bot, /issue_comment:|github\.event\.issue/);
   assert.doesNotMatch(bot, /--create-delta/);
 });
