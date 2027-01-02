@@ -1,6 +1,10 @@
 # Changelog
 
-## 3.1.0 (unreleased)
+## 3.1.1
+
+- Added the WallStack logo to the GitHub and npm README. No runtime changes.
+
+## 3.1.0 (2027-01-01)
 
 Changes since [v3.0.0](https://github.com/ramcharan10/WallStack/releases/tag/v3.0.0) include the setup fixes prepared for 3.0.1.
 
