@@ -1,4 +1,8 @@
-# WallStack
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ramcharan10/WallStack/main/docs/brand/wallstack.png" width="112" height="112" alt="WallStack logo">
+</p>
+
+<h1 align="center">WallStack</h1>
 
 [![Local CI required](https://img.shields.io/badge/CI-local%20required-blue)](https://github.com/ramcharan10/WallStack/blob/main/CONTRIBUTING.md#required-local-ci)
 [![npm version](https://img.shields.io/npm/v/wallstack)](https://www.npmjs.com/package/wallstack)
@@ -26,7 +30,9 @@ Use Git, Node.js 20+, and OpenAI Codex CLI 0.170+.
 
 ### Try the platform checks from source
 
-This guide covers [WallStack 3.1.0](https://github.com/ramcharan10/WallStack/blob/main/CHANGELOG.md). While npm is on 3.0.0, use the source checkout for setup and verification. The older installer can overwrite existing skills, agents and copied hooks, and its verification records are incompatible with the new plugin.
+For the npm installer, see [Install from npm](#install-from-npm). Upgrade from 3.0.0 before setup. Its installer can overwrite existing skills, agents and copied hooks.
+
+To preview platform checks from a local checkout, run the following commands.
 
 ```sh
 git clone https://github.com/ramcharan10/WallStack.git
@@ -48,7 +54,7 @@ export PATH="$HOME/.local/wallstack/bin:$PATH"
 wallstack --version
 ```
 
-Keep the checkout in place and the same CLI on PATH in future sessions. Confirm the version is 3.1.0. Choose project hooks below or the [Codex plugin](#codex-plugin).
+Keep the checkout in place and the same CLI on PATH in future sessions. Choose project hooks below or the [Codex plugin](#codex-plugin).
 
 ```sh
 cd /path/to/your/project
@@ -69,9 +75,9 @@ wallstack init --plugin
 
 Run the last command in each project. Pick the WallStack skill from the `$` menu and review `/hooks`. Use the matching CLI for `wallstack check` and `wallstack verify`. Choose one installation mode per project to avoid duplicate hooks.
 
-### After 3.1.0 is published to npm
+### Install from npm
 
-For a one-off install in a trusted project, use `npx wallstack@3.1.0 init --copy-hooks` and `npx wallstack@3.1.0 check`. See [Codex setup](docs/CODEX_SETUP.md) for the global CLI and upgrades.
+For a one-off install in a trusted project, use `npx wallstack@3.1 init --copy-hooks` and `npx wallstack@3.1 check`. See [Codex setup](docs/CODEX_SETUP.md) for the global CLI and upgrades.
 
 ## What works in my project?
 

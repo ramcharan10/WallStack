@@ -1,6 +1,6 @@
 {
   "name": "wallstack",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Block forbidden Codex patches before they reach disk and check that passing tests match the current Git snapshot. Includes Android, iOS and web rules.",
   "type": "module",
   "license": "MIT",
